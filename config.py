@@ -7,6 +7,7 @@ import logging
 # Application metadata
 APP_NAME: str = "Engauge Digitizer Clone"
 APP_VERSION: str = "1.0.0"
+WINDOW_TITLE: str = "Engauge Digitizer v1.0"
 PROJECT_SCHEMA_VERSION: str = "1.0"
 LOGGER_ROOT_NAME: str = "digitizer"
 
@@ -28,7 +29,7 @@ DEFAULT_CURVE_NAME_PREFIX: str = "Curve"
 
 # Calibration configuration
 CALIBRATION_POINT_IDS: tuple[str, str, str] = ("P1", "P2", "P3")
-CALIBRATION_MARKER_COLOR: str = "#FFCC00"
+CALIBRATION_MARKER_COLOR: str = "#F5A623"
 CALIBRATION_MARKER_BORDER_COLOR: str = "#1C1C1E"
 
 # Canvas interaction & rendering defaults
@@ -38,7 +39,7 @@ CANVAS_ZOOM_FACTOR: float = 1.15
 POINT_MARKER_RADIUS_PX: float = 5.0
 CALIBRATION_MARKER_RADIUS_PX: float = 7.0
 SELECTED_MARKER_BORDER_COLOR: str = "#FFFFFF"
-CROSSHAIR_COLOR: str = "#00FF88"
+CROSSHAIR_COLOR: str = "#8FA3BF"
 LOUPE_SIZE_PX: int = 120
 LOUPE_MAGNIFICATION: float = 4.0
 
@@ -56,7 +57,10 @@ DEFAULT_MIN_CONTOUR_AREA: int = 20
 SHORTCUTS: dict[str, str] = {
     "open_image": "Ctrl+O",
     "open_project": "Ctrl+Shift+O",
+    "new_project": "Ctrl+N",
     "save_project": "Ctrl+S",
+    "save_project_as": "Ctrl+Shift+S",
+    "exit": "Ctrl+Q",
     "export_data": "Ctrl+E",
     "undo": "Ctrl+Z",
     "redo": "Ctrl+Y",
