@@ -19,6 +19,7 @@ from PyQt6.QtGui import (
     QImage,
     QMouseEvent,
     QPainter,
+    QPainterPath,
     QPen,
     QPixmap,
     QWheelEvent,
@@ -41,6 +42,7 @@ from ui.formatting import format_number
 from ui.styles import Theme
 
 PointMovedCallback = Callable[[str, str, float, float], None]
+CalibrationPointMovedCallback = Callable[[str, float, float], None]
 
 # Zoom level above which pixels are drawn without smoothing for precise digitizing.
 _PIXELATED_ZOOM_THRESHOLD: float = 2.0
@@ -153,11 +155,29 @@ class CalibrationMarkerItem(QGraphicsItem):
 
     RADIUS: float = 9.0
 
-    def __init__(self, point: CalibrationPoint, label_on_left: bool = False) -> None:
+    def __init__(
+        self,
+        point: CalibrationPoint,
+        movable: bool,
+        bounds: QRectF,
+        on_moved: CalibrationPointMovedCallback,
+        label_on_left: bool = False,
+    ) -> None:
         super().__init__()
+        self.point_id = point.id
+        self._bounds = bounds
+        self._on_moved = on_moved
+        self._press_pos: QPointF | None = None
+
         self.setPos(point.pixel_x, point.pixel_y)
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIgnoresTransformations, True)
-        self.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+        self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable, movable)
+        self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsMovable, movable)
+        self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemSendsGeometryChanges, movable)
+        if movable:
+            self.setCursor(Qt.CursorShape.SizeAllCursor)
+        else:
+            self.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
         self.setZValue(20)
 
         self._color = QColor(config.CALIBRATION_MARKER_COLOR)
@@ -174,14 +194,56 @@ class CalibrationMarkerItem(QGraphicsItem):
             label_x, -self.RADIUS - label_h - 2.0, label_w, label_h
         )
         extent = self.RADIUS + 6.0
-        self._bounds = (
+        self._bounds_rect = (
             QRectF(-extent, -extent, extent * 2.0, extent * 2.0)
             .united(self._label_rect)
             .adjusted(-2.0, -2.0, 2.0, 2.0)
         )
 
     def boundingRect(self) -> QRectF:
-        return self._bounds
+        return self._bounds_rect
+
+    def shape(self) -> QPainterPath:
+        """Hit-test area covering both the target crosshair and its label box."""
+        path = QPainterPath()
+        hit_r = self.RADIUS + 5.0
+        path.addEllipse(QPointF(0.0, 0.0), hit_r, hit_r)
+        path.addRect(self._label_rect)
+        return path
+
+    def itemChange(self, change: QGraphicsItem.GraphicsItemChange, value: object) -> object:
+        # Keep dragged calibration markers clamped inside the image area.
+        if (
+            change == QGraphicsItem.GraphicsItemChange.ItemPositionChange
+            and isinstance(value, QPointF)
+            and not self._bounds.isNull()
+        ):
+            x = min(max(value.x(), self._bounds.left()), self._bounds.right())
+            y = min(max(value.y(), self._bounds.top()), self._bounds.bottom())
+            return QPointF(x, y)
+        return super().itemChange(change, value)
+
+    def mousePressEvent(self, event: QGraphicsSceneMouseEvent) -> None:
+        self._press_pos = QPointF(self.pos())
+        super().mousePressEvent(event)
+        scene = self.scene()
+        if scene is not None:
+            for item in scene.selectedItems():
+                if item is not self:
+                    item.setSelected(False)
+        self.setSelected(True)
+
+    def mouseReleaseEvent(self, event: QGraphicsSceneMouseEvent) -> None:
+        super().mouseReleaseEvent(event)
+        start = self._press_pos
+        self._press_pos = None
+        if start is None or self.pos() == start:
+            return
+        point_id = self.point_id
+        new_x, new_y = self.pos().x(), self.pos().y()
+        callback = self._on_moved
+        # Defer commit because rebuilding markers replaces this item.
+        QTimer.singleShot(0, lambda: callback(point_id, new_x, new_y))
 
     def paint(
         self,
@@ -192,6 +254,11 @@ class CalibrationMarkerItem(QGraphicsItem):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
         # Target circle with a crosshair extending past its edge.
+        if self.isSelected():
+            painter.setPen(QPen(QColor("#FFFFFF"), 3.2))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawEllipse(QPointF(0.0, 0.0), self.RADIUS, self.RADIUS)
+
         painter.setPen(QPen(self._color, 2.0))
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawEllipse(QPointF(0.0, 0.0), self.RADIUS, self.RADIUS)
@@ -202,7 +269,7 @@ class CalibrationMarkerItem(QGraphicsItem):
         # Label box, e.g. "P1 (0, 0)".
         bg = QColor(Theme.PANEL_BG)
         bg.setAlpha(235)
-        painter.setPen(QPen(self._color, 1.0))
+        painter.setPen(QPen(self._color, 1.5 if self.isSelected() else 1.0))
         painter.setBrush(bg)
         painter.drawRoundedRect(self._label_rect, 2.0, 2.0)
         painter.setFont(self._font)
@@ -216,6 +283,7 @@ class ImageCanvas(QGraphicsView):
     cursor_moved = pyqtSignal(float, float)
     cursor_left = pyqtSignal()
     point_moved = pyqtSignal(str, str, float, float)
+    calibration_point_moved = pyqtSignal(str, float, float)
     zoom_changed = pyqtSignal(float)
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -289,6 +357,7 @@ class ImageCanvas(QGraphicsView):
         """Switch interaction behavior for the given application mode."""
         self._mode = mode
         self._apply_mode_interaction()
+        self._render_calibration()
         self._render_points()
         self.viewport().update()
 
@@ -384,10 +453,18 @@ class ImageCanvas(QGraphicsView):
         self._calibration_items.clear()
         if self._pixmap_item is None:
             return
-        scene_width = self._scene.sceneRect().width()
+        movable = self._mode is AppMode.SELECT_PAN
+        bounds = self._scene.sceneRect()
+        scene_width = bounds.width()
         for point in self._calibration_points:
             label_on_left = scene_width > 0 and point.pixel_x > scene_width * 0.7
-            marker = CalibrationMarkerItem(point, label_on_left=label_on_left)
+            marker = CalibrationMarkerItem(
+                point,
+                movable=movable,
+                bounds=bounds,
+                on_moved=self.calibration_point_moved.emit,
+                label_on_left=label_on_left,
+            )
             self._scene.addItem(marker)
             self._calibration_items.append(marker)
 

@@ -405,6 +405,7 @@ class MainWindow(QMainWindow):
         self._canvas.cursor_moved.connect(c.update_cursor)
         self._canvas.cursor_left.connect(self._on_cursor_left)
         self._canvas.point_moved.connect(c.move_point)
+        self._canvas.calibration_point_moved.connect(c.move_calibration_point)
         self._canvas.zoom_changed.connect(self._on_zoom_changed)
 
         self._curve_panel.curve_selected.connect(c.select_curve)

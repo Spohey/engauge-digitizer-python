@@ -394,6 +394,25 @@ class AppController(QObject):
             )
         )
 
+    def move_calibration_point(
+        self, point_id: str, new_px: float, new_py: float
+    ) -> bool:
+        """Move an existing calibration point (P1/P2/P3) to new pixel coordinates (undoable)."""
+        updated = copy.deepcopy(self._state.calibration)
+        target = next((pt for pt in updated.points if pt.id == point_id), None)
+        if target is None:
+            return False
+        target.pixel_x = float(new_px)
+        target.pixel_y = float(new_py)
+        return self._execute(
+            lambda: UpdateCalibrationCommand(
+                self._state,
+                updated,
+                self._engine,
+                action_label=f"Move Calibration Point {point_id}",
+            )
+        )
+
     # ------------------------------------------------------------------
     # Point slots
     # ------------------------------------------------------------------
