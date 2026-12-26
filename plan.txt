@@ -1,0 +1,146 @@
+================================================================================
+ENGAUGE DIGITIZER CLONE - MIMARI OZET VE UYGULAMA PLANI
+================================================================================
+
+Teknoloji : Python, PyQt6, OpenCV (cv2), NumPy, Pandas, openpyxl, pytest
+Dil       : Tum kod, UI, log ve dokumantasyon Ingilizce (saf Python, .ui yok)
+Mimari    : Katmanli MVC + Command Pattern
+
+--------------------------------------------------------------------------------
+1. VERI MODELLERI (core/models.py)
+--------------------------------------------------------------------------------
+Tum modeller dataclass tabanli, serilestirilebilir (to_dict / from_dict) ve
+UI'dan tamamen bagimsizdir:
+
+- ScaleType (Enum):
+    LINEAR, LOG10
+
+- AppMode (Enum):
+    SELECT_PAN, CALIBRATE_AXES, ADD_POINT, AUTO_TRACE
+
+- CalibrationPoint:
+    id: str ("P1", "P2", "P3")
+    pixel_x: float
+    pixel_y: float
+    data_x: float
+    data_y: float
+
+- AxisCalibration:
+    points: list[CalibrationPoint] (en fazla 3 nokta, non-collinear)
+    x_scale: ScaleType = ScaleType.LINEAR
+    y_scale: ScaleType = ScaleType.LINEAR
+    is_complete (property: 3 nokta dolu mu)
+
+- DataPoint:
+    id: str (UUID - Undo/Redo ve secim takibi icin)
+    pixel_x: float
+    pixel_y: float
+    data_x: float | None = None
+    data_y: float | None = None
+
+- Curve:
+    id: str (UUID)
+    name: str (orn. "Curve 1")
+    color: str (Hex renk, orn. "#FF3B30")
+    visible: bool = True
+    points: list[DataPoint]
+
+- AutoTraceSettings:
+    hue_tolerance: int = 12
+    sat_tolerance: int = 50
+    val_tolerance: int = 50
+    sample_step_px: int = 10
+    min_contour_area: int = 20
+
+- ProjectState:
+    image_path: str | None
+    calibration: AxisCalibration
+    curves: list[Curve]
+    active_curve_id: str | None
+    version: str = "1.0"
+
+--------------------------------------------------------------------------------
+2. APPCONTROLLER SINYAL / SLOT AKISI (controllers/app_controller.py)
+--------------------------------------------------------------------------------
+AppController(QObject), is mantigi (MathEngine, ImageProcessor, CommandHistory,
+ExportService, ProjectService) ile UI (MainWindow, ImageCanvas, yan paneller)
+arasindaki tek koprudur. UI bilesenleri dogrudan core/ veya services/ cagirmaz.
+
+UI -> Controller (Slotlar / Aksiyonlar):
+  - load_image(path: str)
+  - set_mode(mode: AppMode)
+  - add_calibration_point(px: float, py: float, dx: float, dy: float)
+  - set_axis_scales(x_scale: ScaleType, y_scale: ScaleType)
+  - add_point(px: float, py: float)
+  - move_point(curve_id: str, point_id: str, new_px: float, new_py: float)
+  - delete_point(curve_id: str, point_id: str)
+  - create_curve(name: str, color: str)
+  - delete_curve(curve_id: str)
+  - select_curve(curve_id: str)
+  - toggle_curve_visibility(curve_id: str, visible: bool)
+  - run_auto_trace(seed_px: int, seed_py: int, settings: AutoTraceSettings)
+  - undo() / redo()
+  - save_project(path: str) / load_project(path: str)
+  - export_data(path: str, fmt: str)  # "csv" | "xlsx" | "json"
+
+Controller -> UI (Sinyaller):
+  - image_loaded(str)
+  - mode_changed(AppMode)
+  - calibration_updated(AxisCalibration)
+  - curves_updated(list, str)         # curves, active_curve_id
+  - history_changed(bool, bool)       # can_undo, can_redo
+  - cursor_coords_updated(float, float, object, object)
+  - error_occurred(str)
+  - status_message(str)
+
+--------------------------------------------------------------------------------
+3. ADIM ADIM UYGULAMA PLANI (BAGIMLILIK SIRASINA GORE)
+--------------------------------------------------------------------------------
+
+ADIM 1: Proje Iskeleti, Sabitler ve Veri Modelleri
+  - config.py (renk paleti, kisayollar, varsayilan ayarlar)
+  - core/exceptions.py (CalibrationError, SingularMatrixError,
+    ImageProcessingError, ProjectFileError, ExportError)
+  - core/models.py (tum dataclass ve enum'lar)
+  - services/logger.py (standart Python logging yapilandirmasi)
+  - Paket __init__.py dosyalari
+
+ADIM 2: Matematik ve Kalibrasyon Motoru
+  - core/math_engine.py:
+    * 3 noktali afin donusum matrisi (px <-> transformed_data)
+    * Lineer ve Log10 olcek donusumleri (log <= 0 ve collinear dogrulamasi)
+    * Kalibrasyon degistiginde tum egrilerdeki noktalarin yeniden hesaplanmasi
+
+ADIM 3: Command Pattern (Undo/Redo) ve Servisler
+  - core/commands.py:
+    * Command ABC, CommandHistory
+    * AddPointCommand, MovePointCommand, DeletePointCommand
+    * AddCalibrationPointCommand, BulkAddPointsCommand (auto-trace icin)
+  - services/project_service.py:
+    * ProjectState JSON kaydetme/yukleme ve sema dogrulama
+  - services/export_service.py:
+    * Pandas + openpyxl ile CSV, XLSX ve JSON disa aktarma
+
+ADIM 4: Goruntu Isleme ve Auto-Trace
+  - core/image_processing.py (OpenCV icin Context7 dogrulamasi):
+    * Unicode yol guvenli goruntu yukleme (np.fromfile + cv2.imdecode)
+    * Tiklanan pikselden HSV renk ornekleme ve maske uretimi
+    * Morfolojik temizlik + X ekseni boyunca merkez cizgi orneklemesi
+
+ADIM 5: Controller ve Saf Python PyQt6 UI
+  - controllers/app_controller.py
+  - ui/canvas.py (QGraphicsView + QGraphicsScene, Context7 dogrulamasi):
+    * Zoom/pan, crosshair + buyutec (loupe) imlec
+    * Nokta/kalibrasyon ogeleri, surukle-birak tasima
+  - ui/dialogs/calibration_dialog.py
+  - ui/dialogs/auto_trace_dialog.py
+  - ui/widgets/curve_panel.py
+  - ui/widgets/data_table.py
+  - ui/main_window.py (menuler, toolbar, kisayollar, dock panelleri, status bar)
+  - main.py
+
+ADIM 6: Birim Testleri ve Ornek Grafik Uretici
+  - tests/test_math_engine.py
+  - tests/test_export_service.py
+  - tests/test_commands.py
+  - scripts/generate_sample_plot.py
