@@ -17,7 +17,7 @@ import config
 from controllers.app_controller import AppController
 from services.logger import get_logger, setup_logging
 from ui.main_window import MainWindow
-from ui.styles import apply_theme
+from ui.styles import apply_theme, load_saved_theme
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 
@@ -56,7 +56,7 @@ def main(argv: list[str] | None = None) -> int:
     app = QApplication(args)
     app.setApplicationName(config.APP_NAME)
     app.setApplicationVersion(config.APP_VERSION)
-    apply_theme(app)
+    apply_theme(app, load_saved_theme())
 
     controller = AppController()
     window = MainWindow(controller)

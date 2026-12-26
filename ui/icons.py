@@ -16,7 +16,7 @@ from ui.styles import Theme
 _GRID = 32.0
 _DrawFn = Callable[[QPainter, QColor], None]
 _DRAWERS: dict[str, _DrawFn] = {}
-_ICON_CACHE: dict[tuple[str, str], QIcon] = {}
+_ICON_CACHE: dict[tuple[str, str, str], QIcon] = {}
 
 
 def _register(name: str) -> Callable[[_DrawFn], _DrawFn]:
@@ -59,16 +59,17 @@ def render_pixmap(name: str, color: str | QColor, size: int = 32) -> QPixmap:
     return pixmap
 
 
-def make_icon(name: str, color: str = Theme.TEXT) -> QIcon:
+def make_icon(name: str, color: str | None = None) -> QIcon:
     """Return a cached QIcon with normal and disabled-state pixmaps."""
-    key = (name, color)
+    resolved = Theme.TEXT if color is None else color
+    key = (name, resolved, Theme.TEXT_DISABLED)
     cached = _ICON_CACHE.get(key)
     if cached is not None:
         return cached
 
     icon = QIcon()
     for size in (16, 32, 48):
-        icon.addPixmap(render_pixmap(name, color, size), QIcon.Mode.Normal)
+        icon.addPixmap(render_pixmap(name, resolved, size), QIcon.Mode.Normal)
         icon.addPixmap(render_pixmap(name, Theme.TEXT_DISABLED, size), QIcon.Mode.Disabled)
     _ICON_CACHE[key] = icon
     return icon
@@ -261,3 +262,23 @@ def _draw_plus(p: QPainter, c: QColor) -> None:
     p.setPen(_pen(c, 2.6))
     p.drawLine(QPointF(16, 8), QPointF(16, 24))
     p.drawLine(QPointF(8, 16), QPointF(24, 16))
+
+
+@_register("sun")
+def _draw_sun(p: QPainter, c: QColor) -> None:
+    p.setPen(_pen(c, 2.2))
+    p.drawEllipse(QPointF(16, 16), 5.5, 5.5)
+    for dx, dy in ((0, -1), (0, 1), (-1, 0), (1, 0), (-0.7, -0.7), (0.7, -0.7), (-0.7, 0.7), (0.7, 0.7)):
+        p.drawLine(QPointF(16 + dx * 8.5, 16 + dy * 8.5), QPointF(16 + dx * 12, 16 + dy * 12))
+
+
+@_register("moon")
+def _draw_moon(p: QPainter, c: QColor) -> None:
+    p.setPen(_pen(c, 2.2))
+    path = QPainterPath()
+    path.moveTo(21, 6)
+    path.cubicTo(11, 7, 7, 17, 13, 24)
+    path.cubicTo(18, 28, 25, 26, 27, 21)
+    path.cubicTo(20, 22, 16, 16, 19, 10)
+    path.cubicTo(20, 8, 20.5, 7, 21, 6)
+    p.drawPath(path)

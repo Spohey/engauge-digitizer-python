@@ -8,6 +8,7 @@ from pathlib import Path
 from PyQt6.QtCore import QSize, Qt, QTimer
 from PyQt6.QtGui import QAction, QActionGroup, QCloseEvent, QKeySequence
 from PyQt6.QtWidgets import (
+    QApplication,
     QDockWidget,
     QFileDialog,
     QHBoxLayout,
@@ -18,6 +19,7 @@ from PyQt6.QtWidgets import (
     QMenu,
     QMessageBox,
     QScrollArea,
+    QSizePolicy,
     QStatusBar,
     QToolBar,
     QToolButton,
@@ -32,11 +34,12 @@ from ui.canvas import ImageCanvas, ndarray_to_qpixmap
 from ui.dialogs.calibration_dialog import CalibrationPointDialog
 from ui.formatting import PLACEHOLDER, format_number
 from ui.icons import make_icon
-from ui.styles import Theme
+from ui.styles import Theme, ThemeMode, apply_theme, current_theme_mode, save_theme
 from ui.widgets.auto_trace_panel import AutoTracePanel
 from ui.widgets.calibration_panel import CalibrationPanel
 from ui.widgets.collapsible_section import CollapsibleSection
 from ui.widgets.curve_panel import CurvePanel
+from ui.widgets.data_table import DataTablePanel
 
 MODE_LABELS: dict[AppMode, str] = {
     AppMode.SELECT_PAN: "Select/Pan",
@@ -73,6 +76,8 @@ class MainWindow(QMainWindow):
         self._controller = controller
         self._last_dir = str(Path.home())
         self._mode_actions: dict[AppMode, QAction] = {}
+        self._themed_actions: list[tuple[QAction, str]] = []
+        self._sections: list[CollapsibleSection] = []
 
         self.setWindowTitle(config.WINDOW_TITLE)
         self.setWindowIcon(make_icon("calibrate", Theme.ACCENT))
@@ -108,6 +113,7 @@ class MainWindow(QMainWindow):
         action = QAction(text, self)
         if icon_name:
             action.setIcon(make_icon(icon_name))
+            self._themed_actions.append((action, icon_name))
         if shortcuts:
             action.setShortcuts([QKeySequence(s) for s in shortcuts])
         tooltip = tip or text.replace("...", "")
@@ -154,6 +160,23 @@ class MainWindow(QMainWindow):
         self._zoom_fit_act = self._make_action(
             "Zoom to Fit", self._canvas.fit_to_view, (sc["zoom_fit"],), "zoom_fit"
         )
+        self._magnifier_act = self._make_action(
+            "Show Magnifier",
+            shortcuts=("M",),
+            tip="Show zoomed cursor magnifier in digitizing modes",
+            checkable=True,
+        )
+        self._magnifier_act.setChecked(self._canvas.loupe_enabled)
+        self._magnifier_act.toggled.connect(self._canvas.set_loupe_enabled)
+
+        self._theme_act = self._make_action(
+            "Dark Mode",
+            tip="Toggle between Dark and Light themes",
+            checkable=True,
+        )
+        self._theme_act.setChecked(current_theme_mode() is ThemeMode.DARK)
+        self._theme_act.toggled.connect(self._on_theme_toggled)
+        self._sync_theme_action_appearance()
 
         self._mode_group = QActionGroup(self)
         self._mode_group.setExclusive(True)
@@ -203,6 +226,9 @@ class MainWindow(QMainWindow):
         self._view_menu = menu_bar.addMenu("&View")
         for action in (self._zoom_in_act, self._zoom_out_act, self._zoom_fit_act):
             self._view_menu.addAction(action)
+        self._view_menu.addSeparator()
+        self._view_menu.addAction(self._magnifier_act)
+        self._view_menu.addAction(self._theme_act)
         self._view_menu.addSeparator()
 
         tools_menu = menu_bar.addMenu("&Tools")
@@ -270,12 +296,22 @@ class MainWindow(QMainWindow):
         export_button.setMenu(export_menu)
         toolbar.addWidget(export_button)
 
+        spacer = QWidget(toolbar)
+        spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        toolbar.addWidget(spacer)
+
+        self._theme_button = QToolButton(toolbar)
+        self._theme_button.setDefaultAction(self._theme_act)
+        self._theme_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+        toolbar.addWidget(self._theme_button)
+
         self._view_menu.addAction(toolbar.toggleViewAction())
 
     def _create_side_panel(self) -> None:
         self._curve_panel = CurvePanel()
         self._auto_trace_panel = AutoTracePanel()
         self._calibration_panel = CalibrationPanel()
+        self._data_table_panel = DataTablePanel()
 
         container = QWidget()
         container.setObjectName("sidePanel")
@@ -283,9 +319,14 @@ class MainWindow(QMainWindow):
         layout = QVBoxLayout(container)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
-        layout.addWidget(CollapsibleSection("Curves", self._curve_panel))
-        layout.addWidget(CollapsibleSection("Auto-Trace Settings", self._auto_trace_panel))
-        layout.addWidget(CollapsibleSection("Calibration Status", self._calibration_panel))
+        self._sections = [
+            CollapsibleSection("Curves", self._curve_panel),
+            CollapsibleSection("Auto-Trace Settings", self._auto_trace_panel),
+            CollapsibleSection("Calibration Status", self._calibration_panel),
+            CollapsibleSection("Points", self._data_table_panel),
+        ]
+        for section in self._sections:
+            layout.addWidget(section)
         layout.addStretch(1)
 
         scroll = QScrollArea()
@@ -377,6 +418,7 @@ class MainWindow(QMainWindow):
         )
         self._auto_trace_panel.run_requested.connect(c.run_auto_trace)
         self._calibration_panel.scales_changed.connect(c.set_axis_scales)
+        self._data_table_panel.delete_point_requested.connect(c.delete_point)
 
     # ------------------------------------------------------------------
     # Controller -> UI handlers
@@ -407,6 +449,7 @@ class MainWindow(QMainWindow):
         self._canvas.set_curves(curves, active_curve_id)
         self._curve_panel.set_curves(curves, active_curve_id)
         active = next((curve for curve in curves if curve.id == active_curve_id), None)
+        self._data_table_panel.set_curve(active, self._controller.calibration.is_complete)
         if active is None:
             self._active_label.setText(f"Active Curve: {PLACEHOLDER}")
         else:
@@ -435,6 +478,43 @@ class MainWindow(QMainWindow):
 
     def _on_zoom_changed(self, percent: float) -> None:
         self._zoom_label.setText(f"Zoom: {percent:.0f}%")
+
+    def _sync_theme_action_appearance(self) -> None:
+        is_dark = current_theme_mode() is ThemeMode.DARK
+        self._theme_act.setIcon(make_icon("sun" if is_dark else "moon"))
+        self._theme_act.setToolTip(
+            "Switch to Light Mode" if is_dark else "Switch to Dark Mode"
+        )
+
+    def _on_theme_toggled(self, dark_enabled: bool) -> None:
+        mode = ThemeMode.DARK if dark_enabled else ThemeMode.LIGHT
+        self.apply_theme_mode(mode)
+
+    def apply_theme_mode(self, mode: ThemeMode) -> None:
+        """Switch between Dark and Light themes live and persist the choice."""
+        app = QApplication.instance()
+        if isinstance(app, QApplication):
+            apply_theme(app, mode)
+        save_theme(mode)
+
+        self._theme_act.blockSignals(True)
+        self._theme_act.setChecked(mode is ThemeMode.DARK)
+        self._theme_act.blockSignals(False)
+        self._sync_theme_action_appearance()
+
+        for action, icon_name in self._themed_actions:
+            action.setIcon(make_icon(icon_name))
+        for section in self._sections:
+            section.refresh_theme()
+        self._curve_panel.refresh_theme()
+        self._auto_trace_panel.refresh_theme()
+        self._calibration_panel.set_calibration(self._controller.calibration)
+        self._canvas.refresh_theme()
+        self._on_curves_updated(
+            self._controller.curves,
+            None if self._controller.active_curve is None else self._controller.active_curve.id,
+        )
+        self._show_status_message(f"Switched to {mode.value.title()} Mode.")
 
     def _show_error(self, message: str) -> None:
         QMessageBox.warning(self, "Engauge Digitizer", message)
@@ -494,10 +574,15 @@ class MainWindow(QMainWindow):
 
     def _delete_selected_point(self) -> None:
         selected = self._canvas.selected_point()
-        if selected is None:
-            self._show_status_message("Select a point in Select/Pan mode to delete it.")
+        if selected is not None:
+            self._controller.delete_point(*selected)
             return
-        self._controller.delete_point(*selected)
+        table_point_id = self._data_table_panel.selected_point_id()
+        active_curve = self._controller.active_curve
+        if table_point_id is not None and active_curve is not None:
+            self._controller.delete_point(active_curve.id, table_point_id)
+            return
+        self._show_status_message("Select a point on the canvas or in the Points table to delete it.")
 
     # ------------------------------------------------------------------
     # Curve dialogs

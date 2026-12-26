@@ -200,8 +200,10 @@ class CalibrationMarkerItem(QGraphicsItem):
         painter.drawLine(QPointF(0.0, -extent), QPointF(0.0, extent))
 
         # Label box, e.g. "P1 (0, 0)".
+        bg = QColor(Theme.PANEL_BG)
+        bg.setAlpha(235)
         painter.setPen(QPen(self._color, 1.0))
-        painter.setBrush(QColor(22, 25, 29, 230))
+        painter.setBrush(bg)
         painter.drawRoundedRect(self._label_rect, 2.0, 2.0)
         painter.setFont(self._font)
         painter.drawText(self._label_rect, Qt.AlignmentFlag.AlignCenter, self._label)
@@ -231,6 +233,7 @@ class ImageCanvas(QGraphicsView):
         self._calibration_points: list[CalibrationPoint] = []
 
         self._mode: AppMode = AppMode.SELECT_PAN
+        self._loupe_enabled: bool = True
         self._cursor_scene_pos: QPointF | None = None
         self._pan_anchor: QPointF | None = None
 
@@ -287,6 +290,23 @@ class ImageCanvas(QGraphicsView):
         self._mode = mode
         self._apply_mode_interaction()
         self._render_points()
+        self.viewport().update()
+
+    @property
+    def loupe_enabled(self) -> bool:
+        """Return True when the cursor magnifier overlay is enabled."""
+        return self._loupe_enabled
+
+    def set_loupe_enabled(self, enabled: bool) -> None:
+        """Enable or disable the cursor magnifier overlay."""
+        self._loupe_enabled = bool(enabled)
+        self.viewport().update()
+
+    def refresh_theme(self) -> None:
+        """Re-apply theme-dependent canvas background and overlay colors."""
+        self.setBackgroundBrush(QColor(Theme.CANVAS_BG))
+        self._scene.update()
+        self.viewport().update()
 
     def set_calibration_points(self, points: Sequence[CalibrationPoint]) -> None:
         """Render P1/P2/P3 calibration markers."""
@@ -438,11 +458,95 @@ class ImageCanvas(QGraphicsView):
 
         # Reticle circle with a constant on-screen radius.
         scale = self.transform().m11() or 1.0
-        reticle_pen = QPen(QColor(230, 236, 245, 200), 0, Qt.PenStyle.DashLine)
+        reticle_color = QColor(Theme.TEXT)
+        reticle_color.setAlpha(200)
+        reticle_pen = QPen(reticle_color, 0, Qt.PenStyle.DashLine)
         painter.setPen(reticle_pen)
         painter.setBrush(Qt.BrushStyle.NoBrush)
         radius = 9.0 / scale
         painter.drawEllipse(pos, radius, radius)
+        painter.restore()
+
+        if (
+            self._loupe_enabled
+            and self._mode in (AppMode.CALIBRATE_AXES, AppMode.ADD_POINT, AppMode.AUTO_TRACE)
+            and self._is_inside_image(pos)
+        ):
+            self._draw_magnifier(painter, pos)
+
+    def _draw_magnifier(self, painter: QPainter, scene_pos: QPointF) -> None:
+        """Draw a zoomed pixel-crisp square loupe near the cursor in viewport space."""
+        if self._pixmap_item is None:
+            return
+        pixmap = self._pixmap_item.pixmap()
+        if pixmap.isNull():
+            return
+
+        loupe_size = float(config.LOUPE_SIZE_PX)
+        magnification = float(config.LOUPE_MAGNIFICATION)
+        offset = 20.0
+        margin = 10.0
+
+        vp = self.mapFromScene(scene_pos)
+        vp_rect = self.viewport().rect()
+
+        # Place bottom-right of cursor by default; flip inward near viewport edges.
+        x = vp.x() + offset
+        if x + loupe_size + margin > vp_rect.width():
+            x = vp.x() - offset - loupe_size
+        y = vp.y() + offset
+        if y + loupe_size + margin > vp_rect.height():
+            y = vp.y() - offset - loupe_size
+
+        x = min(max(x, margin), max(margin, vp_rect.width() - loupe_size - margin))
+        y = min(max(y, margin), max(margin, vp_rect.height() - loupe_size - margin))
+        loupe_rect = QRectF(x, y, loupe_size, loupe_size)
+
+        half_src = (loupe_size / magnification) / 2.0
+        src_rect = QRectF(
+            scene_pos.x() - half_src,
+            scene_pos.y() - half_src,
+            half_src * 2.0,
+            half_src * 2.0,
+        )
+        img_rect = QRectF(0.0, 0.0, float(pixmap.width()), float(pixmap.height()))
+        clipped_src = src_rect.intersected(img_rect)
+
+        painter.save()
+        painter.resetTransform()
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+
+        painter.fillRect(loupe_rect, QColor(Theme.CANVAS_BG))
+        if not clipped_src.isEmpty():
+            # Map only the in-bounds portion of the source patch into the loupe rect.
+            dst_x = loupe_rect.left() + (clipped_src.left() - src_rect.left()) * magnification
+            dst_y = loupe_rect.top() + (clipped_src.top() - src_rect.top()) * magnification
+            dst_rect = QRectF(
+                dst_x,
+                dst_y,
+                clipped_src.width() * magnification,
+                clipped_src.height() * magnification,
+            )
+            painter.setClipRect(loupe_rect)
+            painter.drawPixmap(dst_rect, pixmap, clipped_src)
+            painter.setClipping(False)
+
+        # Thin centered crosshair inside the loupe with a small center gap.
+        cx = loupe_rect.center().x()
+        cy = loupe_rect.center().y()
+        gap = 3.0
+        cross_pen = QPen(QColor(Theme.ACCENT), 1.0)
+        painter.setPen(cross_pen)
+        painter.drawLine(QPointF(loupe_rect.left(), cy), QPointF(cx - gap, cy))
+        painter.drawLine(QPointF(cx + gap, cy), QPointF(loupe_rect.right(), cy))
+        painter.drawLine(QPointF(cx, loupe_rect.top()), QPointF(cx, cy - gap))
+        painter.drawLine(QPointF(cx, cy + gap), QPointF(cx, loupe_rect.bottom()))
+
+        # Crisp 1px outer frame.
+        painter.setPen(QPen(QColor(Theme.BORDER_STRONG), 1.0))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawRect(loupe_rect)
         painter.restore()
 
     # ------------------------------------------------------------------

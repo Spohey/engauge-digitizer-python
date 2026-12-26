@@ -121,7 +121,14 @@ class AutoTracePanel(QWidget):
         layout.addWidget(self._suppress_grid)
         layout.addWidget(self._run_button)
 
+        self._picked_hsv: tuple[int, int, int] | None = None
         self.set_picked_color(None)
+
+    def refresh_theme(self) -> None:
+        """Update panel icons and empty swatch border after a theme switch."""
+        self._pick_button.setIcon(make_icon("pick_color"))
+        if self._picked_hsv is None:
+            self.set_picked_color(None)
 
     def settings(self) -> AutoTraceSettings:
         """Return the current auto-trace settings."""
@@ -138,6 +145,7 @@ class AutoTracePanel(QWidget):
 
     def set_picked_color(self, hsv: tuple[int, int, int] | None) -> None:
         """Update the color preview from an OpenCV HSV triplet (or reset it)."""
+        self._picked_hsv = hsv
         self._hsv_label.setText(format_hsv(hsv))
         if hsv is None:
             self._swatch.setStyleSheet(

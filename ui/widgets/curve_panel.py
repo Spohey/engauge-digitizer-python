@@ -126,6 +126,10 @@ class CurvePanel(QWidget):
         item = self._list.currentItem()
         return None if item is None else str(item.data(_CURVE_ID_ROLE))
 
+    def refresh_theme(self) -> None:
+        """Update button icons after a theme switch."""
+        self._add_button.setIcon(make_icon("plus"))
+
     def set_curves(self, curves: Sequence[Curve], active_curve_id: str | None) -> None:
         """Rebuild the list from the given curves and highlight the active one."""
         self._list.blockSignals(True)

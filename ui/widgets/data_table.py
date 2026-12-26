@@ -1,0 +1,157 @@
+"""Points table side-panel section showing digitized coordinates of the active curve."""
+
+from __future__ import annotations
+
+from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtGui import QFont, QKeyEvent
+from PyQt6.QtWidgets import (
+    QAbstractItemView,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from core.models import Curve
+from ui.formatting import PLACEHOLDER, format_number
+from ui.styles import Theme
+
+_POINT_ID_ROLE = Qt.ItemDataRole.UserRole
+
+
+class _PointsTableWidget(QTableWidget):
+    """Read-only QTableWidget that emits delete_pressed when Delete is hit."""
+
+    delete_pressed = pyqtSignal()
+
+    def keyPressEvent(self, event: QKeyEvent | None) -> None:
+        if event is not None and event.key() == Qt.Key.Key_Delete:
+            self.delete_pressed.emit()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+
+class DataTablePanel(QWidget):
+    """Compact scrollable table of the active curve's points with Delete support."""
+
+    delete_point_requested = pyqtSignal(str, str)  # curve_id, point_id
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._curve_id: str | None = None
+        self._mono_font = QFont(Theme.MONO_FONT_FAMILY, 8)
+
+        self._table = _PointsTableWidget(0, 3, self)
+        self._table.setObjectName("pointsTable")
+        self._table.setHorizontalHeaderLabels(["#", "X", "Y"])
+        self._table.verticalHeader().setVisible(False)
+        self._table.verticalHeader().setDefaultSectionSize(22)
+        self._table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self._table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self._table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self._table.setAlternatingRowColors(True)
+        self._table.setShowGrid(False)
+        self._table.setMinimumHeight(110)
+        self._table.setMaximumHeight(200)
+
+        header = self._table.horizontalHeader()
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        header.setHighlightSections(False)
+
+        self._table.itemSelectionChanged.connect(self._update_controls)
+        self._table.delete_pressed.connect(self._emit_delete_selected)
+
+        self._count_label = QLabel("0 points", self)
+        self._count_label.setObjectName("mutedLabel")
+
+        self._delete_button = QPushButton("Delete Point", self)
+        self._delete_button.setToolTip("Delete the selected point (Undoable)")
+        self._delete_button.clicked.connect(self._emit_delete_selected)
+
+        footer = QHBoxLayout()
+        footer.setContentsMargins(0, 0, 0, 0)
+        footer.setSpacing(6)
+        footer.addWidget(self._count_label)
+        footer.addStretch(1)
+        footer.addWidget(self._delete_button)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(6)
+        layout.addWidget(self._table)
+        layout.addLayout(footer)
+
+        self._update_controls()
+
+    def selected_point_id(self) -> str | None:
+        """Return the point ID of the currently selected row, or None."""
+        row = self._table.currentRow()
+        if row < 0:
+            return None
+        item = self._table.item(row, 0)
+        return None if item is None else str(item.data(_POINT_ID_ROLE))
+
+    def set_curve(self, curve: Curve | None, calibrated: bool) -> None:
+        """Populate the table with points from ``curve``."""
+        self._curve_id = None if curve is None else curve.id
+        self._table.setHorizontalHeaderLabels(
+            ["#", "X", "Y"] if calibrated else ["#", "X (px)", "Y (px)"]
+        )
+
+        self._table.blockSignals(True)
+        try:
+            self._table.setRowCount(0)
+            if curve is None:
+                self._count_label.setText("No active curve")
+                return
+
+            self._table.setRowCount(len(curve.points))
+            right_align = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+            for row, point in enumerate(curve.points):
+                idx_item = QTableWidgetItem(str(row + 1))
+                idx_item.setData(_POINT_ID_ROLE, point.id)
+                idx_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                idx_item.setFont(self._mono_font)
+
+                if calibrated:
+                    x_text = format_number(point.data_x)
+                    y_text = format_number(point.data_y)
+                else:
+                    x_text = f"{point.pixel_x:.1f}" if point.pixel_x is not None else PLACEHOLDER
+                    y_text = f"{point.pixel_y:.1f}" if point.pixel_y is not None else PLACEHOLDER
+
+                x_item = QTableWidgetItem(x_text)
+                x_item.setTextAlignment(right_align)
+                x_item.setFont(self._mono_font)
+
+                y_item = QTableWidgetItem(y_text)
+                y_item.setTextAlignment(right_align)
+                y_item.setFont(self._mono_font)
+
+                self._table.setItem(row, 0, idx_item)
+                self._table.setItem(row, 1, x_item)
+                self._table.setItem(row, 2, y_item)
+
+            count = len(curve.points)
+            self._count_label.setText(f"{count} point" if count == 1 else f"{count} points")
+        finally:
+            self._table.blockSignals(False)
+        self._update_controls()
+
+    def _update_controls(self) -> None:
+        has_selection = self._curve_id is not None and self.selected_point_id() is not None
+        self._delete_button.setEnabled(has_selection)
+
+    def _emit_delete_selected(self) -> None:
+        if self._curve_id is None:
+            return
+        point_id = self.selected_point_id()
+        if point_id is not None:
+            self.delete_point_requested.emit(self._curve_id, point_id)

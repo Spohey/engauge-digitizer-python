@@ -63,6 +63,10 @@ class CollapsibleSection(QWidget):
     def toggle(self) -> None:
         self.set_expanded(not self._expanded)
 
+    def refresh_theme(self) -> None:
+        """Redraw the chevron icon using the active theme's muted color."""
+        self._update_chevron()
+
     def _update_chevron(self) -> None:
         icon_name = "chevron_up" if self._expanded else "chevron_down"
         self._chevron.setIcon(make_icon(icon_name, Theme.TEXT_MUTED))
