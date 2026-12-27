@@ -9,6 +9,7 @@ import pytest
 from core.exceptions import CalibrationError, SingularMatrixError
 from core.math_engine import MathEngine
 from core.models import AxisCalibration, CalibrationPoint, Curve, DataPoint, ScaleType
+from ui.formatting import parse_number
 
 
 @pytest.fixture
@@ -270,3 +271,27 @@ def test_recalculate_curves_and_reset(linear_calibration: AxisCalibration) -> No
     engine.recalculate_curves([curve])
     assert curve.points[0].data_x is None
     assert curve.points[0].data_y is None
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("2.5", 2.5),
+        ("2,5", 2.5),
+        ("  -0,75  ", -0.75),
+        ("1e-8", 1e-8),
+        ("1E-8", 1e-8),
+        ("1,5e+3", 1500.0),
+        ("\u22123,25E-2", -0.0325),
+    ],
+)
+def test_parse_number_supports_comma_and_scientific_notation(
+    raw: str, expected: float
+) -> None:
+    assert math.isclose(parse_number(raw), expected, rel_tol=1e-12)
+
+
+@pytest.mark.parametrize("bad_input", ["", "   ", "abc", "1,2,3", "NaN", "inf", "-inf"])
+def test_parse_number_rejects_invalid_and_non_finite_inputs(bad_input: str) -> None:
+    with pytest.raises(ValueError):
+        parse_number(bad_input)

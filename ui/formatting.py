@@ -1,8 +1,40 @@
-"""Small text formatting helpers shared by UI widgets."""
+"""Small text formatting and numeric parsing helpers shared by UI widgets."""
 
 from __future__ import annotations
 
+import math
+
 PLACEHOLDER: str = "\u2014"  # Em dash shown for unavailable values.
+
+# Regex allowing optional sign, '.' or ',' decimal separator, and scientific notation.
+NUMERIC_INPUT_PATTERN: str = (
+    r"^\s*[+\-−]?(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:[eE][+\-−]?\d+)?\s*$"
+)
+
+
+def parse_number(text: str) -> float:
+    """Parse a user-entered numeric string into a finite float.
+
+    Supports leading/trailing whitespace, dot or Turkish comma decimals
+    (e.g. ``"2.5"``, ``"2,5"``, ``"-0,75"``), Unicode minus signs, and
+    scientific notation (e.g. ``"1e-8"``, ``"1E-8"``, ``"1,5e+3"``).
+
+    Raises:
+        ValueError: If the string is empty, malformed, or evaluates to NaN/inf.
+    """
+    cleaned = text.strip()
+    if not cleaned:
+        raise ValueError("Numeric input cannot be empty.")
+
+    normalized = cleaned.replace("\u2212", "-").replace(",", ".")
+    try:
+        value = float(normalized)
+    except ValueError as exc:
+        raise ValueError(f"Invalid numeric value: {text!r}.") from exc
+
+    if not math.isfinite(value):
+        raise ValueError(f"Numeric value must be finite, got {text!r}.")
+    return value
 
 
 def format_number(value: float | None, significant_digits: int = 5) -> str:

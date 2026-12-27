@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping
 
+from PyQt6.QtCore import QRegularExpression
+from PyQt6.QtGui import QRegularExpressionValidator
 from PyQt6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -18,7 +19,7 @@ from PyQt6.QtWidgets import (
 
 import config
 from core.models import CalibrationPoint, ScaleType
-from ui.formatting import format_number
+from ui.formatting import NUMERIC_INPUT_PATTERN, format_number, parse_number
 from ui.i18n import tr
 from ui.styles import Theme
 
@@ -64,8 +65,13 @@ class CalibrationPointDialog(QDialog):
         )
         self._point_combo.currentIndexChanged.connect(self._prefill_values)
 
+        validator = QRegularExpressionValidator(
+            QRegularExpression(NUMERIC_INPUT_PATTERN), self
+        )
         self._x_edit = QLineEdit(self)
         self._y_edit = QLineEdit(self)
+        self._x_edit.setValidator(validator)
+        self._y_edit.setValidator(validator)
         self._x_edit.setPlaceholderText(
             tr("dialog.cal.placeholder_log")
             if x_scale is ScaleType.LOG10
@@ -124,11 +130,11 @@ class CalibrationPointDialog(QDialog):
 
     def _parse(self, text: str, axis: str, scale: ScaleType) -> float:
         try:
-            value = float(text.strip().replace(",", "."))
-        except ValueError:
+            value = parse_number(text)
+        except ValueError as exc:
+            if "finite" in str(exc).lower():
+                raise ValueError(tr("dialog.cal.err_finite", axis=axis)) from None
             raise ValueError(tr("dialog.cal.err_number", axis=axis)) from None
-        if not math.isfinite(value):
-            raise ValueError(tr("dialog.cal.err_finite", axis=axis))
         if scale is ScaleType.LOG10 and value <= 0:
             raise ValueError(tr("dialog.cal.err_log", axis=axis))
         return value
