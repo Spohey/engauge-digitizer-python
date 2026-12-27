@@ -74,7 +74,10 @@ SHORTCUTS: dict[str, str] = {
     "delete_selected": "Delete",
 }
 
-# File dialog filters
+# File dialog filters and supported extensions
+SUPPORTED_IMAGE_EXTENSIONS: frozenset[str] = frozenset(
+    {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"}
+)
 IMAGE_FILE_FILTER: str = (
     "Image Files (*.png *.jpg *.jpeg *.bmp *.tif *.tiff *.webp);;All Files (*)"
 )

@@ -8,12 +8,17 @@ state or calls core/services directly.
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from pathlib import Path
 
 import numpy as np
-from PyQt6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import QEvent, QMimeData, QPointF, QRectF, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import (
     QBrush,
     QColor,
+    QDragEnterEvent,
+    QDragLeaveEvent,
+    QDragMoveEvent,
+    QDropEvent,
     QFont,
     QFontMetricsF,
     QImage,
@@ -46,6 +51,19 @@ CalibrationPointMovedCallback = Callable[[str, float, float], None]
 
 # Zoom level above which pixels are drawn without smoothing for precise digitizing.
 _PIXELATED_ZOOM_THRESHOLD: float = 2.0
+
+
+def extract_first_image_path(mime_data: QMimeData | None) -> str | None:
+    """Return the first local file path with a supported image extension, or None."""
+    if mime_data is None or not mime_data.hasUrls():
+        return None
+    for url in mime_data.urls():
+        if not url.isLocalFile():
+            continue
+        path = Path(url.toLocalFile())
+        if path.is_file() and path.suffix.lower() in config.SUPPORTED_IMAGE_EXTENSIONS:
+            return str(path)
+    return None
 
 
 def ndarray_to_qpixmap(image_bgr: np.ndarray) -> QPixmap:
@@ -285,6 +303,7 @@ class ImageCanvas(QGraphicsView):
     point_moved = pyqtSignal(str, str, float, float)
     calibration_point_moved = pyqtSignal(str, float, float)
     zoom_changed = pyqtSignal(float)
+    image_dropped = pyqtSignal(str)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -302,6 +321,7 @@ class ImageCanvas(QGraphicsView):
 
         self._mode: AppMode = AppMode.SELECT_PAN
         self._loupe_enabled: bool = True
+        self._drag_hover_active: bool = False
         self._cursor_scene_pos: QPointF | None = None
         self._pan_anchor: QPointF | None = None
 
@@ -316,6 +336,7 @@ class ImageCanvas(QGraphicsView):
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setMouseTracking(True)
         self.viewport().setMouseTracking(True)
+        self.setAcceptDrops(True)
         self._apply_mode_interaction()
 
     # ------------------------------------------------------------------
@@ -370,6 +391,13 @@ class ImageCanvas(QGraphicsView):
         """Enable or disable the cursor magnifier overlay."""
         self._loupe_enabled = bool(enabled)
         self.viewport().update()
+
+    def set_drag_hover(self, active: bool) -> None:
+        """Show or hide the drag-and-drop visual overlay on the canvas."""
+        active_flag = bool(active)
+        if self._drag_hover_active != active_flag:
+            self._drag_hover_active = active_flag
+            self.viewport().update()
 
     def refresh_theme(self) -> None:
         """Re-apply theme-dependent canvas background and overlay colors."""
@@ -515,12 +543,16 @@ class ImageCanvas(QGraphicsView):
         painter.drawText(
             self.viewport().rect(),
             Qt.AlignmentFlag.AlignCenter,
-            "Open an image to start digitizing\n(File \u2192 Open Image or Ctrl+O)",
+            "Open or drop an image to start digitizing\n(File \u2192 Open Image or Ctrl+O)",
         )
         painter.restore()
 
     def drawForeground(self, painter: QPainter, rect: QRectF) -> None:
         super().drawForeground(painter, rect)
+        if self._drag_hover_active:
+            self._draw_drop_overlay(painter)
+            return
+
         pos = self._cursor_scene_pos
         if pos is None or self._pixmap_item is None or self._pan_anchor is not None:
             return
@@ -550,6 +582,48 @@ class ImageCanvas(QGraphicsView):
             and self._is_inside_image(pos)
         ):
             self._draw_magnifier(painter, pos)
+
+    def _draw_drop_overlay(self, painter: QPainter) -> None:
+        """Draw a subtle dashed frame and prompt when a valid image is dragged over."""
+        vp_rect = QRectF(self.viewport().rect())
+        if vp_rect.isEmpty():
+            return
+
+        painter.save()
+        painter.resetTransform()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+
+        tint = QColor(Theme.ACCENT)
+        tint.setAlpha(20)
+        painter.fillRect(vp_rect, tint)
+
+        frame_rect = vp_rect.adjusted(12.0, 12.0, -12.0, -12.0)
+        border_pen = QPen(QColor(Theme.ACCENT), 2.0, Qt.PenStyle.DashLine)
+        painter.setPen(border_pen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawRoundedRect(frame_rect, 6.0, 6.0)
+
+        label = "Drop image to open"
+        font = QFont(Theme.UI_FONT_FAMILY, 11, QFont.Weight.DemiBold)
+        painter.setFont(font)
+        metrics = QFontMetricsF(font)
+        pill_w = metrics.horizontalAdvance(label) + 32.0
+        pill_h = metrics.height() + 16.0
+        pill_rect = QRectF(
+            vp_rect.center().x() - pill_w / 2.0,
+            vp_rect.center().y() - pill_h / 2.0,
+            pill_w,
+            pill_h,
+        )
+
+        pill_bg = QColor(Theme.PANEL_BG)
+        pill_bg.setAlpha(235)
+        painter.setPen(QPen(QColor(Theme.ACCENT), 1.0))
+        painter.setBrush(pill_bg)
+        painter.drawRoundedRect(pill_rect, 5.0, 5.0)
+        painter.setPen(QColor(Theme.TEXT))
+        painter.drawText(pill_rect, Qt.AlignmentFlag.AlignCenter, label)
+        painter.restore()
 
     def _draw_magnifier(self, painter: QPainter, scene_pos: QPointF) -> None:
         """Draw a zoomed pixel-crisp square loupe near the cursor in viewport space."""
@@ -692,6 +766,41 @@ class ImageCanvas(QGraphicsView):
             event.accept()
             return
         super().mouseReleaseEvent(event)
+
+    def dragEnterEvent(self, event: QDragEnterEvent | None) -> None:
+        if event is None:
+            return
+        if extract_first_image_path(event.mimeData()) is not None:
+            event.acceptProposedAction()
+            self.set_drag_hover(True)
+        else:
+            self.set_drag_hover(False)
+            event.ignore()
+
+    def dragMoveEvent(self, event: QDragMoveEvent | None) -> None:
+        if event is None:
+            return
+        if extract_first_image_path(event.mimeData()) is not None:
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dragLeaveEvent(self, event: QDragLeaveEvent | None) -> None:
+        self.set_drag_hover(False)
+        if event is not None:
+            event.accept()
+
+    def dropEvent(self, event: QDropEvent | None) -> None:
+        self.set_drag_hover(False)
+        if event is None:
+            return
+        image_path = extract_first_image_path(event.mimeData())
+        if image_path is None:
+            event.ignore()
+            return
+        event.acceptProposedAction()
+        # Defer emission so the OS drop operation completes before any modal dialog opens.
+        QTimer.singleShot(0, lambda path=image_path: self.image_dropped.emit(path))
 
     def viewportEvent(self, event: QEvent | None) -> bool:
         if event is not None and event.type() == QEvent.Type.Leave:

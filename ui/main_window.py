@@ -6,7 +6,16 @@ from functools import partial
 from pathlib import Path
 
 from PyQt6.QtCore import QSize, Qt, QTimer
-from PyQt6.QtGui import QAction, QActionGroup, QCloseEvent, QKeySequence
+from PyQt6.QtGui import (
+    QAction,
+    QActionGroup,
+    QCloseEvent,
+    QDragEnterEvent,
+    QDragLeaveEvent,
+    QDragMoveEvent,
+    QDropEvent,
+    QKeySequence,
+)
 from PyQt6.QtWidgets import (
     QApplication,
     QDockWidget,
@@ -30,7 +39,7 @@ from PyQt6.QtWidgets import (
 import config
 from controllers.app_controller import AppController
 from core.models import AppMode, AxisCalibration, Curve
-from ui.canvas import ImageCanvas, ndarray_to_qpixmap
+from ui.canvas import ImageCanvas, extract_first_image_path, ndarray_to_qpixmap
 from ui.dialogs.calibration_dialog import CalibrationPointDialog
 from ui.formatting import PLACEHOLDER, format_number
 from ui.icons import make_icon
@@ -83,6 +92,7 @@ class MainWindow(QMainWindow):
         self.setWindowIcon(make_icon("calibrate", Theme.ACCENT))
         self.resize(1440, 900)
         self.setMinimumSize(1024, 640)
+        self.setAcceptDrops(True)
 
         self._canvas = ImageCanvas(self)
         self.setCentralWidget(self._canvas)
@@ -407,6 +417,7 @@ class MainWindow(QMainWindow):
         self._canvas.point_moved.connect(c.move_point)
         self._canvas.calibration_point_moved.connect(c.move_calibration_point)
         self._canvas.zoom_changed.connect(self._on_zoom_changed)
+        self._canvas.image_dropped.connect(self._open_dropped_image)
 
         self._curve_panel.curve_selected.connect(c.select_curve)
         self._curve_panel.visibility_toggled.connect(c.toggle_curve_visibility)
@@ -617,9 +628,15 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------
 
     def open_image_path(self, path: str) -> None:
-        """Load an image from a path (used for command-line arguments)."""
+        """Load an image from a path (used for command-line arguments and drag-and-drop)."""
         if self._controller.load_image(path):
             self._last_dir = str(Path(path).resolve().parent)
+
+    def _open_dropped_image(self, path: str) -> None:
+        """Open a dropped image using the same unsaved-changes flow as Open Image."""
+        if not self._confirm_discard_changes():
+            return
+        self.open_image_path(path)
 
     def _confirm_discard_changes(self) -> bool:
         if not self._controller.is_dirty:
@@ -727,6 +744,40 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------
     # Qt events
     # ------------------------------------------------------------------
+
+    def dragEnterEvent(self, event: QDragEnterEvent | None) -> None:
+        if event is None:
+            return
+        if extract_first_image_path(event.mimeData()) is not None:
+            event.acceptProposedAction()
+            self._canvas.set_drag_hover(True)
+        else:
+            self._canvas.set_drag_hover(False)
+            event.ignore()
+
+    def dragMoveEvent(self, event: QDragMoveEvent | None) -> None:
+        if event is None:
+            return
+        if extract_first_image_path(event.mimeData()) is not None:
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dragLeaveEvent(self, event: QDragLeaveEvent | None) -> None:
+        self._canvas.set_drag_hover(False)
+        if event is not None:
+            event.accept()
+
+    def dropEvent(self, event: QDropEvent | None) -> None:
+        self._canvas.set_drag_hover(False)
+        if event is None:
+            return
+        image_path = extract_first_image_path(event.mimeData())
+        if image_path is None:
+            event.ignore()
+            return
+        event.acceptProposedAction()
+        QTimer.singleShot(0, lambda path=image_path: self._open_dropped_image(path))
 
     def closeEvent(self, event: QCloseEvent | None) -> None:
         if event is None:
