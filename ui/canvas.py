@@ -22,6 +22,7 @@ from PyQt6.QtGui import (
     QFont,
     QFontMetricsF,
     QImage,
+    QKeyEvent,
     QMouseEvent,
     QPainter,
     QPainterPath,
@@ -302,6 +303,8 @@ class ImageCanvas(QGraphicsView):
     cursor_left = pyqtSignal()
     point_moved = pyqtSignal(str, str, float, float)
     calibration_point_moved = pyqtSignal(str, float, float)
+    delete_selected_requested = pyqtSignal()
+    escape_pressed = pyqtSignal()
     zoom_changed = pyqtSignal(float)
     image_dropped = pyqtSignal(str)
 
@@ -423,6 +426,40 @@ class ImageCanvas(QGraphicsView):
                 return item.curve_id, item.point_id
         return None
 
+    def selected_calibration_point(self) -> str | None:
+        """Return the ``point_id`` (P1/P2/P3) of the selected calibration marker, or None."""
+        for item in self._scene.selectedItems():
+            if isinstance(item, CalibrationMarkerItem):
+                return item.point_id
+        return None
+
+    def clear_selection(self) -> None:
+        """Clear any selected data point or calibration marker on the canvas."""
+        self._scene.clearSelection()
+
+    def nudge_selected(self, dx: float, dy: float) -> bool:
+        """Move the currently selected data or calibration point by ``(dx, dy)`` pixels.
+
+        Returns True if a selected marker was nudged, False otherwise.
+        """
+        bounds = self._scene.sceneRect()
+        for item in self._scene.selectedItems():
+            if isinstance(item, (PointItem, CalibrationMarkerItem)):
+                pos = item.pos()
+                new_x = pos.x() + dx
+                new_y = pos.y() + dy
+                if not bounds.isNull():
+                    new_x = min(max(new_x, bounds.left()), bounds.right())
+                    new_y = min(max(new_y, bounds.top()), bounds.bottom())
+                if new_x == pos.x() and new_y == pos.y():
+                    return True
+                if isinstance(item, PointItem):
+                    self.point_moved.emit(item.curve_id, item.point_id, new_x, new_y)
+                else:
+                    self.calibration_point_moved.emit(item.point_id, new_x, new_y)
+                return True
+        return False
+
     # ------------------------------------------------------------------
     # Zoom
     # ------------------------------------------------------------------
@@ -476,6 +513,7 @@ class ImageCanvas(QGraphicsView):
             self.viewport().setCursor(Qt.CursorShape.CrossCursor)
 
     def _render_calibration(self) -> None:
+        selected = self.selected_calibration_point()
         for item in self._calibration_items:
             self._scene.removeItem(item)
         self._calibration_items.clear()
@@ -495,6 +533,8 @@ class ImageCanvas(QGraphicsView):
             )
             self._scene.addItem(marker)
             self._calibration_items.append(marker)
+            if movable and selected == point.id:
+                marker.setSelected(True)
 
     def _render_points(self) -> None:
         selected = self.selected_point()
@@ -766,6 +806,42 @@ class ImageCanvas(QGraphicsView):
             event.accept()
             return
         super().mouseReleaseEvent(event)
+
+    def keyPressEvent(self, event: QKeyEvent | None) -> None:
+        if event is None:
+            return
+        key = event.key()
+        mods = event.modifiers()
+        disallowed_mods = (
+            Qt.KeyboardModifier.ControlModifier
+            | Qt.KeyboardModifier.AltModifier
+            | Qt.KeyboardModifier.MetaModifier
+        )
+
+        if key == Qt.Key.Key_Escape:
+            self.escape_pressed.emit()
+            event.accept()
+            return
+
+        if not (mods & disallowed_mods):
+            if key in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
+                if self.selected_point() is not None:
+                    self.delete_selected_requested.emit()
+                    event.accept()
+                    return
+
+            step = 5.0 if (mods & Qt.KeyboardModifier.ShiftModifier) else 1.0
+            deltas = {
+                Qt.Key.Key_Up: (0.0, -step),
+                Qt.Key.Key_Down: (0.0, step),
+                Qt.Key.Key_Left: (-step, 0.0),
+                Qt.Key.Key_Right: (step, 0.0),
+            }
+            if key in deltas and self.nudge_selected(*deltas[key]):
+                event.accept()
+                return
+
+        super().keyPressEvent(event)
 
     def dragEnterEvent(self, event: QDragEnterEvent | None) -> None:
         if event is None:

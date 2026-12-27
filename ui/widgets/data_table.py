@@ -29,7 +29,7 @@ class _PointsTableWidget(QTableWidget):
     delete_pressed = pyqtSignal()
 
     def keyPressEvent(self, event: QKeyEvent | None) -> None:
-        if event is not None and event.key() == Qt.Key.Key_Delete:
+        if event is not None and event.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
             self.delete_pressed.emit()
             event.accept()
             return
@@ -104,6 +104,12 @@ class DataTablePanel(QWidget):
             return None
         item = self._table.item(row, 0)
         return None if item is None else str(item.data(_POINT_ID_ROLE))
+
+    def clear_selection(self) -> None:
+        """Clear any selected row in the points table."""
+        self._table.clearSelection()
+        self._table.setCurrentCell(-1, -1)
+        self._update_controls()
 
     def set_curve(self, curve: Curve | None, calibrated: bool) -> None:
         """Populate the table with points from ``curve``."""

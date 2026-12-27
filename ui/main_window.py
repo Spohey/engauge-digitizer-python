@@ -14,10 +14,13 @@ from PyQt6.QtGui import (
     QDragLeaveEvent,
     QDragMoveEvent,
     QDropEvent,
+    QKeyEvent,
     QKeySequence,
 )
 from PyQt6.QtWidgets import (
+    QAbstractSpinBox,
     QApplication,
+    QComboBox,
     QDockWidget,
     QFileDialog,
     QHBoxLayout,
@@ -27,9 +30,11 @@ from PyQt6.QtWidgets import (
     QMainWindow,
     QMenu,
     QMessageBox,
+    QPlainTextEdit,
     QScrollArea,
     QSizePolicy,
     QStatusBar,
+    QTextEdit,
     QToolBar,
     QToolButton,
     QVBoxLayout,
@@ -160,6 +165,8 @@ class MainWindow(QMainWindow):
         self._delete_point_act = self._make_action(
             "Delete Selected Point", self._delete_selected_point, (sc["delete_selected"],)
         )
+        # Keep Delete from intercepting text/number inputs; handled via keyPressEvent.
+        self._delete_point_act.setShortcutContext(Qt.ShortcutContext.WidgetShortcut)
 
         self._zoom_in_act = self._make_action(
             "Zoom In", self._canvas.zoom_in, (sc["zoom_in"], "Ctrl+="), "zoom_in"
@@ -416,6 +423,8 @@ class MainWindow(QMainWindow):
         self._canvas.cursor_left.connect(self._on_cursor_left)
         self._canvas.point_moved.connect(c.move_point)
         self._canvas.calibration_point_moved.connect(c.move_calibration_point)
+        self._canvas.delete_selected_requested.connect(self._delete_selected_point)
+        self._canvas.escape_pressed.connect(self._handle_escape)
         self._canvas.zoom_changed.connect(self._on_zoom_changed)
         self._canvas.image_dropped.connect(self._open_dropped_image)
 
@@ -585,6 +594,25 @@ class MainWindow(QMainWindow):
         point_id, data_x, data_y = values
         self._controller.add_calibration_point(x, y, data_x, data_y, point_id)
 
+    def _handle_escape(self) -> None:
+        """Return to Select/Pan mode and clear any active point or marker selection."""
+        self._canvas.clear_selection()
+        self._data_table_panel.clear_selection()
+        if self._controller.mode is not AppMode.SELECT_PAN:
+            self._controller.set_mode(AppMode.SELECT_PAN)
+
+    @staticmethod
+    def _is_text_input_focused() -> bool:
+        """Return True when focus is inside a text or numeric editor widget."""
+        focus = QApplication.focusWidget()
+        if focus is None:
+            return False
+        if isinstance(focus, (QLineEdit, QAbstractSpinBox, QTextEdit, QPlainTextEdit)):
+            return True
+        if isinstance(focus, QComboBox) and focus.isEditable():
+            return True
+        return False
+
     def _delete_selected_point(self) -> None:
         selected = self._canvas.selected_point()
         if selected is not None:
@@ -745,6 +773,45 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------
     # Qt events
     # ------------------------------------------------------------------
+
+    def keyPressEvent(self, event: QKeyEvent | None) -> None:
+        if event is None:
+            return
+        key = event.key()
+        mods = event.modifiers()
+        disallowed_mods = (
+            Qt.KeyboardModifier.ControlModifier
+            | Qt.KeyboardModifier.AltModifier
+            | Qt.KeyboardModifier.MetaModifier
+        )
+
+        if key == Qt.Key.Key_Escape:
+            self._handle_escape()
+            event.accept()
+            return
+
+        if not self._is_text_input_focused() and not (mods & disallowed_mods):
+            if key in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
+                if (
+                    self._canvas.selected_point() is not None
+                    or self._data_table_panel.selected_point_id() is not None
+                ):
+                    self._delete_selected_point()
+                    event.accept()
+                    return
+
+            step = 5.0 if (mods & Qt.KeyboardModifier.ShiftModifier) else 1.0
+            deltas = {
+                Qt.Key.Key_Up: (0.0, -step),
+                Qt.Key.Key_Down: (0.0, step),
+                Qt.Key.Key_Left: (-step, 0.0),
+                Qt.Key.Key_Right: (step, 0.0),
+            }
+            if key in deltas and self._canvas.nudge_selected(*deltas[key]):
+                event.accept()
+                return
+
+        super().keyPressEvent(event)
 
     def dragEnterEvent(self, event: QDragEnterEvent | None) -> None:
         if event is None:
