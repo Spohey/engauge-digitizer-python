@@ -45,6 +45,7 @@ from PyQt6.QtWidgets import (
 import config
 from core.models import AppMode, CalibrationPoint, Curve
 from ui.formatting import format_number
+from ui.i18n import tr
 from ui.styles import Theme
 
 PointMovedCallback = Callable[[str, str, float, float], None]
@@ -583,7 +584,7 @@ class ImageCanvas(QGraphicsView):
         painter.drawText(
             self.viewport().rect(),
             Qt.AlignmentFlag.AlignCenter,
-            "Open or drop an image to start digitizing\n(File \u2192 Open Image or Ctrl+O)",
+            tr("canvas.empty_hint"),
         )
         painter.restore()
 
@@ -643,7 +644,7 @@ class ImageCanvas(QGraphicsView):
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawRoundedRect(frame_rect, 6.0, 6.0)
 
-        label = "Drop image to open"
+        label = tr("canvas.drop_hint")
         font = QFont(Theme.UI_FONT_FAMILY, 11, QFont.Weight.DemiBold)
         painter.setFont(font)
         metrics = QFontMetricsF(font)

@@ -19,6 +19,7 @@ from PyQt6.QtWidgets import (
 )
 
 from core.models import Curve
+from ui.i18n import tr
 from ui.icons import make_icon
 from ui.styles import Theme
 
@@ -49,7 +50,7 @@ class CurveRowWidget(QWidget):
         if not curve.visible:
             name_label.setObjectName("mutedLabel")
 
-        count_label = QLabel(f"{len(curve.points)} pts", self)
+        count_label = QLabel(tr("curves.pts", count=len(curve.points)), self)
         count_label.setObjectName("monoLabel")
 
         self._eye = QToolButton(self)
@@ -71,7 +72,7 @@ class CurveRowWidget(QWidget):
     def _update_eye_icon(self, visible: bool) -> None:
         icon_name = "eye" if visible else "eye_off"
         self._eye.setIcon(make_icon(icon_name, Theme.TEXT if visible else Theme.TEXT_MUTED))
-        self._eye.setToolTip("Hide curve" if visible else "Show curve")
+        self._eye.setToolTip(tr("curves.hide") if visible else tr("curves.show"))
 
     def _handle_toggled(self, checked: bool) -> None:
         self._update_eye_icon(checked)
@@ -100,10 +101,10 @@ class CurvePanel(QWidget):
         self._list.setMaximumHeight(190)
         self._list.currentItemChanged.connect(self._handle_current_item_changed)
 
-        self._add_button = QPushButton("Add", self)
+        self._add_button = QPushButton(tr("curves.add"), self)
         self._add_button.setIcon(make_icon("plus"))
-        self._rename_button = QPushButton("Rename", self)
-        self._delete_button = QPushButton("Delete", self)
+        self._rename_button = QPushButton(tr("curves.rename"), self)
+        self._delete_button = QPushButton(tr("curves.delete"), self)
         self._add_button.clicked.connect(self.add_requested.emit)
         self._rename_button.clicked.connect(self._emit_for_current(self.rename_requested))
         self._delete_button.clicked.connect(self._emit_for_current(self.delete_requested))
@@ -129,6 +130,12 @@ class CurvePanel(QWidget):
     def refresh_theme(self) -> None:
         """Update button icons after a theme switch."""
         self._add_button.setIcon(make_icon("plus"))
+
+    def retranslate_ui(self) -> None:
+        """Refresh button labels for the active language."""
+        self._add_button.setText(tr("curves.add"))
+        self._rename_button.setText(tr("curves.rename"))
+        self._delete_button.setText(tr("curves.delete"))
 
     def set_curves(self, curves: Sequence[Curve], active_curve_id: str | None) -> None:
         """Rebuild the list from the given curves and highlight the active one."""

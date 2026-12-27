@@ -16,6 +16,7 @@ from PyQt6.QtWidgets import QApplication, QMessageBox
 import config
 from controllers.app_controller import AppController
 from services.logger import get_logger, setup_logging
+from ui.i18n import load_saved_language, set_language
 from ui.main_window import MainWindow
 from ui.styles import apply_theme, load_saved_theme
 
@@ -56,6 +57,7 @@ def main(argv: list[str] | None = None) -> int:
     app = QApplication(args)
     app.setApplicationName(config.APP_NAME)
     app.setApplicationVersion(config.APP_VERSION)
+    set_language(load_saved_language())
     apply_theme(app, load_saved_theme())
 
     controller = AppController()

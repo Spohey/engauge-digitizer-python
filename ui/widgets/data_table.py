@@ -18,6 +18,7 @@ from PyQt6.QtWidgets import (
 
 from core.models import Curve
 from ui.formatting import PLACEHOLDER, format_number
+from ui.i18n import tr
 from ui.styles import Theme
 
 _POINT_ID_ROLE = Qt.ItemDataRole.UserRole
@@ -69,17 +70,17 @@ class DataTablePanel(QWidget):
         self._table.itemSelectionChanged.connect(self._update_controls)
         self._table.delete_pressed.connect(self._emit_delete_selected)
 
-        self._count_label = QLabel("0 points", self)
+        self._curve: Curve | None = None
+        self._calibrated: bool = False
+        self._count_label = QLabel(tr("points.count_many", count=0), self)
         self._count_label.setObjectName("mutedLabel")
 
-        self._sort_button = QPushButton("Sort by X", self)
-        self._sort_button.setToolTip(
-            "Sort active curve points by ascending X coordinate (Undoable)"
-        )
+        self._sort_button = QPushButton(tr("points.sort_x"), self)
+        self._sort_button.setToolTip(tr("points.sort_x.tip"))
         self._sort_button.clicked.connect(self._emit_sort_by_x)
 
-        self._delete_button = QPushButton("Delete Point", self)
-        self._delete_button.setToolTip("Delete the selected point (Undoable)")
+        self._delete_button = QPushButton(tr("points.delete"), self)
+        self._delete_button.setToolTip(tr("points.delete.tip"))
         self._delete_button.clicked.connect(self._emit_delete_selected)
 
         actions = QHBoxLayout()
@@ -113,6 +114,8 @@ class DataTablePanel(QWidget):
 
     def set_curve(self, curve: Curve | None, calibrated: bool) -> None:
         """Populate the table with points from ``curve``."""
+        self._curve = curve
+        self._calibrated = calibrated
         self._curve_id = None if curve is None else curve.id
         self._table.setHorizontalHeaderLabels(
             ["#", "X", "Y"] if calibrated else ["#", "X (px)", "Y (px)"]
@@ -122,7 +125,7 @@ class DataTablePanel(QWidget):
         try:
             self._table.setRowCount(0)
             if curve is None:
-                self._count_label.setText("No active curve")
+                self._count_label.setText(tr("points.no_curve"))
                 return
 
             self._table.setRowCount(len(curve.points))
@@ -153,10 +156,20 @@ class DataTablePanel(QWidget):
                 self._table.setItem(row, 2, y_item)
 
             count = len(curve.points)
-            self._count_label.setText(f"{count} point" if count == 1 else f"{count} points")
+            self._count_label.setText(
+                tr("points.count_one") if count == 1 else tr("points.count_many", count=count)
+            )
         finally:
             self._table.blockSignals(False)
         self._update_controls()
+
+    def retranslate_ui(self) -> None:
+        """Refresh button labels, tooltips, and count text for the active language."""
+        self._sort_button.setText(tr("points.sort_x"))
+        self._sort_button.setToolTip(tr("points.sort_x.tip"))
+        self._delete_button.setText(tr("points.delete"))
+        self._delete_button.setToolTip(tr("points.delete.tip"))
+        self.set_curve(self._curve, self._calibrated)
 
     def _update_controls(self) -> None:
         has_curve = self._curve_id is not None

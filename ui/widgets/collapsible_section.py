@@ -5,6 +5,7 @@ from __future__ import annotations
 from PyQt6.QtCore import QEvent, QObject, Qt
 from PyQt6.QtWidgets import QHBoxLayout, QLabel, QToolButton, QVBoxLayout, QWidget
 
+from ui.i18n import tr
 from ui.icons import make_icon
 from ui.styles import Theme
 
@@ -22,8 +23,8 @@ class CollapsibleSection(QWidget):
         self._header.setCursor(Qt.CursorShape.PointingHandCursor)
         self._header.installEventFilter(self)
 
-        title_label = QLabel(title, self._header)
-        title_label.setObjectName("sectionTitle")
+        self._title_label = QLabel(title, self._header)
+        self._title_label.setObjectName("sectionTitle")
 
         self._chevron = QToolButton(self._header)
         self._chevron.setObjectName("chevronButton")
@@ -32,7 +33,7 @@ class CollapsibleSection(QWidget):
 
         header_layout = QHBoxLayout(self._header)
         header_layout.setContentsMargins(10, 6, 6, 6)
-        header_layout.addWidget(title_label)
+        header_layout.addWidget(self._title_label)
         header_layout.addStretch(1)
         header_layout.addWidget(self._chevron)
 
@@ -63,6 +64,10 @@ class CollapsibleSection(QWidget):
     def toggle(self) -> None:
         self.set_expanded(not self._expanded)
 
+    def set_title(self, title: str) -> None:
+        """Update the section header title text."""
+        self._title_label.setText(title)
+
     def refresh_theme(self) -> None:
         """Redraw the chevron icon using the active theme's muted color."""
         self._update_chevron()
@@ -70,7 +75,9 @@ class CollapsibleSection(QWidget):
     def _update_chevron(self) -> None:
         icon_name = "chevron_up" if self._expanded else "chevron_down"
         self._chevron.setIcon(make_icon(icon_name, Theme.TEXT_MUTED))
-        self._chevron.setToolTip("Collapse" if self._expanded else "Expand")
+        self._chevron.setToolTip(
+            tr("section.collapse") if self._expanded else tr("section.expand")
+        )
 
     def eventFilter(self, watched: QObject | None, event: QEvent | None) -> bool:
         if (
