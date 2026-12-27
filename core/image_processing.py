@@ -6,6 +6,8 @@ completely independent of the PyQt6 UI layer.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+import math
 from pathlib import Path
 
 import cv2
@@ -118,6 +120,94 @@ def bgr_to_hsv(image_bgr: np.ndarray) -> np.ndarray:
     """Convert a BGR image to OpenCV HSV color space (H: 0-179, S/V: 0-255)."""
     _validate_bgr_image(image_bgr)
     return cv2.cvtColor(image_bgr, cv2.COLOR_BGR2HSV)
+
+
+def rotate_image_90(image_bgr: np.ndarray, clockwise: bool = True) -> np.ndarray:
+    """Rotate a BGR image by 90 degrees clockwise or counter-clockwise."""
+    _validate_bgr_image(image_bgr)
+    code = cv2.ROTATE_90_CLOCKWISE if clockwise else cv2.ROTATE_90_COUNTERCLOCKWISE
+    return cv2.rotate(image_bgr, code)
+
+
+def order_quad_points(points: Sequence[tuple[float, float]]) -> np.ndarray:
+    """Order four 2D corner points clockwise as [top-left, top-right, bottom-right, bottom-left].
+
+    Sorts corners around their centroid by polar angle (in screen coordinates
+    where +Y points downward) and rotates the sequence so the top-left corner
+    (minimum ``x + y``) is first.
+    """
+    if len(points) != 4:
+        raise ImageProcessingError(
+            f"Perspective deskew requires exactly 4 corner points, got {len(points)}."
+        )
+
+    pts = np.array([(float(x), float(y)) for x, y in points], dtype=np.float64)
+    if not np.all(np.isfinite(pts)):
+        raise ImageProcessingError("Deskew corner coordinates must be finite numbers.")
+
+    cx = float(np.mean(pts[:, 0]))
+    cy = float(np.mean(pts[:, 1]))
+    # In screen coordinates (+Y down), increasing atan2(y - cy, x - cx) goes clockwise.
+    angles = np.arctan2(pts[:, 1] - cy, pts[:, 0] - cx)
+    ordered = pts[np.argsort(angles)]
+
+    # Rotate cyclic order so the top-left point (smallest x + y) is at index 0.
+    tl_index = int(np.argmin(ordered[:, 0] + ordered[:, 1]))
+    ordered = np.roll(ordered, -tl_index, axis=0)
+    return ordered.astype(np.float32)
+
+
+def perspective_deskew(
+    image_bgr: np.ndarray,
+    corners: Sequence[tuple[float, float]],
+) -> np.ndarray:
+    """Apply a 4-point perspective transform to rectify a tilted/skewed plot image."""
+    _validate_bgr_image(image_bgr)
+    src = order_quad_points(corners)
+    tl, tr, br, bl = src
+
+    # Reject degenerate or nearly collinear quads using polygon area (shoelace).
+    xs = src[:, 0]
+    ys = src[:, 1]
+    area = 0.5 * abs(
+        float(np.dot(xs, np.roll(ys, -1)) - np.dot(ys, np.roll(xs, -1)))
+    )
+    if area < 100.0:
+        raise ImageProcessingError(
+            "Selected 4 corners form a degenerate or overly small region."
+        )
+
+    width_top = math.hypot(float(tr[0] - tl[0]), float(tr[1] - tl[1]))
+    width_bottom = math.hypot(float(br[0] - bl[0]), float(br[1] - bl[1]))
+    target_width = int(round(max(width_top, width_bottom)))
+
+    height_left = math.hypot(float(bl[0] - tl[0]), float(bl[1] - tl[1]))
+    height_right = math.hypot(float(br[0] - tr[0]), float(br[1] - tr[1]))
+    target_height = int(round(max(height_left, height_right)))
+
+    if target_width < 10 or target_height < 10:
+        raise ImageProcessingError(
+            "Selected 4 corners are too close together for perspective deskew."
+        )
+
+    dst = np.array(
+        [
+            [0.0, 0.0],
+            [float(target_width - 1), 0.0],
+            [float(target_width - 1), float(target_height - 1)],
+            [0.0, float(target_height - 1)],
+        ],
+        dtype=np.float32,
+    )
+    matrix = cv2.getPerspectiveTransform(src, dst)
+    warped = cv2.warpPerspective(
+        image_bgr,
+        matrix,
+        (target_width, target_height),
+        flags=cv2.INTER_CUBIC,
+    )
+    logger.info("Applied 4-point perspective deskew (%dx%d).", target_width, target_height)
+    return warped
 
 
 def rgb_to_hsv_color(r: int, g: int, b: int) -> tuple[int, int, int]:
@@ -364,6 +454,18 @@ class ImageProcessor:
     def load_image(self, file_path: Path | str) -> np.ndarray:
         """Load a BGR image safely from a Unicode-compatible path."""
         return load_image(file_path)
+
+    def rotate_90(self, image_bgr: np.ndarray, clockwise: bool = True) -> np.ndarray:
+        """Rotate a BGR image by 90 degrees clockwise or counter-clockwise."""
+        return rotate_image_90(image_bgr, clockwise=clockwise)
+
+    def perspective_deskew(
+        self,
+        image_bgr: np.ndarray,
+        corners: Sequence[tuple[float, float]],
+    ) -> np.ndarray:
+        """Rectify a tilted plot image using 4 corner points."""
+        return perspective_deskew(image_bgr, corners)
 
     def auto_trace(
         self,

@@ -66,7 +66,14 @@ MODE_LABEL_KEYS: dict[AppMode, str] = {
     AppMode.CALIBRATE_AXES: "mode.calibrate_axes",
     AppMode.ADD_POINT: "mode.add_point",
     AppMode.AUTO_TRACE: "mode.auto_trace",
+    AppMode.PERSPECTIVE_DESKEW: "mode.perspective_deskew",
 }
+TOOLBAR_MODES: tuple[AppMode, ...] = (
+    AppMode.SELECT_PAN,
+    AppMode.CALIBRATE_AXES,
+    AppMode.ADD_POINT,
+    AppMode.AUTO_TRACE,
+)
 MODE_ICONS: dict[AppMode, str] = {
     AppMode.SELECT_PAN: "pan",
     AppMode.CALIBRATE_AXES: "calibrate",
@@ -235,7 +242,8 @@ class MainWindow(QMainWindow):
 
         self._mode_group = QActionGroup(self)
         self._mode_group.setExclusive(True)
-        for mode, label_key in MODE_LABEL_KEYS.items():
+        for mode in TOOLBAR_MODES:
+            label_key = MODE_LABEL_KEYS[mode]
             action = self._make_action(
                 label_key,
                 partial(self._controller.set_mode, mode),
@@ -249,6 +257,25 @@ class MainWindow(QMainWindow):
         self._clear_calibration_act = self._make_action(
             "action.clear_calibration", self._controller.clear_calibration
         )
+        self._rotate_cw_act = self._make_action(
+            "action.rotate_cw", partial(self._rotate_image, True)
+        )
+        self._rotate_ccw_act = self._make_action(
+            "action.rotate_ccw", partial(self._rotate_image, False)
+        )
+        self._deskew_act = self._make_action(
+            "action.deskew",
+            self._start_perspective_deskew,
+            tip_key="action.deskew.tip",
+            checkable=True,
+        )
+        self._mode_group.addAction(self._deskew_act)
+        self._mode_actions[AppMode.PERSPECTIVE_DESKEW] = self._deskew_act
+
+        self._reset_transform_act = self._make_action(
+            "action.reset_transform", self._reset_image_transform
+        )
+        self._reset_transform_act.setEnabled(False)
 
         self._export_actions: list[QAction] = []
         for fmt, label_key, _suffix in EXPORT_FORMATS:
@@ -291,8 +318,13 @@ class MainWindow(QMainWindow):
         self._view_menu.addSeparator()
 
         self._tools_menu = menu_bar.addMenu(tr("menu.tools"))
-        for action in self._mode_actions.values():
-            self._tools_menu.addAction(action)
+        for mode in TOOLBAR_MODES:
+            self._tools_menu.addAction(self._mode_actions[mode])
+        self._tools_menu.addSeparator()
+        self._tools_menu.addAction(self._rotate_cw_act)
+        self._tools_menu.addAction(self._rotate_ccw_act)
+        self._tools_menu.addAction(self._deskew_act)
+        self._tools_menu.addAction(self._reset_transform_act)
         self._tools_menu.addSeparator()
         self._tools_menu.addAction(self._clear_calibration_act)
 
@@ -322,8 +354,8 @@ class MainWindow(QMainWindow):
         toolbar.addAction(self._open_image_act)
         toolbar.addAction(self._save_project_act)
         toolbar.addSeparator()
-        for action in self._mode_actions.values():
-            toolbar.addAction(action)
+        for mode in TOOLBAR_MODES:
+            toolbar.addAction(self._mode_actions[mode])
         toolbar.addSeparator()
 
         icon_only = (
@@ -463,6 +495,8 @@ class MainWindow(QMainWindow):
         c.history_changed.connect(self._on_history_changed)
         c.cursor_coords_updated.connect(self._on_cursor_coords)
         c.trace_color_picked.connect(self._auto_trace_panel.set_picked_color)
+        c.deskew_points_updated.connect(self._canvas.set_deskew_points)
+        c.image_transform_changed.connect(self._reset_transform_act.setEnabled)
         c.dirty_changed.connect(lambda _dirty: self._update_title())
         c.error_occurred.connect(self._show_error)
         c.status_message.connect(self._show_status_message)
@@ -693,6 +727,46 @@ class MainWindow(QMainWindow):
             self._controller.add_point(x, y)
         elif mode is AppMode.AUTO_TRACE:
             self._controller.pick_trace_color(int(x), int(y))
+        elif mode is AppMode.PERSPECTIVE_DESKEW:
+            self._controller.add_deskew_corner(x, y)
+
+    def _confirm_image_transform(self) -> bool:
+        """Warn the user if rotating/deskewing/resetting will clear existing annotations."""
+        if not self._controller.has_annotations:
+            return True
+        answer = QMessageBox.question(
+            self,
+            tr("dialog.transform_warn.title"),
+            tr("dialog.transform_warn.body"),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        return answer == QMessageBox.StandardButton.Yes
+
+    def _rotate_image(self, clockwise: bool) -> None:
+        if self._controller.image is None:
+            self._controller.rotate_image(clockwise=clockwise)
+            return
+        if self._confirm_image_transform():
+            self._controller.rotate_image(clockwise=clockwise)
+
+    def _start_perspective_deskew(self) -> None:
+        if self._controller.image is None:
+            self._controller.set_mode(AppMode.SELECT_PAN)
+            self._show_status_message("Open an image first (File \u2192 Open Image).")
+            return
+        if not self._confirm_image_transform():
+            self._controller.set_mode(AppMode.SELECT_PAN)
+            return
+        self._controller.clear_deskew_points()
+        self._controller.set_mode(AppMode.PERSPECTIVE_DESKEW)
+        self._show_status_message(tr("status.deskew_prompt"))
+
+    def _reset_image_transform(self) -> None:
+        if not self._controller.can_reset_image_transform:
+            return
+        if self._confirm_image_transform():
+            self._controller.reset_image_transform()
 
     def _prompt_calibration_point(self, x: float, y: float) -> None:
         calibration = self._controller.calibration
@@ -719,6 +793,7 @@ class MainWindow(QMainWindow):
 
     def _handle_escape(self) -> None:
         """Return to Select/Pan mode and clear any active point or marker selection."""
+        self._controller.clear_deskew_points()
         self._canvas.clear_selection()
         self._data_table_panel.clear_selection()
         if self._controller.mode is not AppMode.SELECT_PAN:

@@ -347,6 +347,7 @@ class ImageCanvas(QGraphicsView):
         self._curves: list[Curve] = []
         self._active_curve_id: str | None = None
         self._calibration_points: list[CalibrationPoint] = []
+        self._deskew_points: list[tuple[float, float]] = []
 
         self._mode: AppMode = AppMode.SELECT_PAN
         self._loupe_enabled: bool = True
@@ -438,6 +439,11 @@ class ImageCanvas(QGraphicsView):
         """Render P1/P2/P3 calibration markers."""
         self._calibration_points = list(points)
         self._render_calibration()
+
+    def set_deskew_points(self, points: Sequence[tuple[float, float]]) -> None:
+        """Update in-progress 4-point perspective deskew corner markers."""
+        self._deskew_points = [(float(x), float(y)) for x, y in points]
+        self.viewport().update()
 
     def set_curves(self, curves: Sequence[Curve], active_curve_id: str | None) -> None:
         """Render digitized points of all visible curves."""
@@ -653,6 +659,9 @@ class ImageCanvas(QGraphicsView):
             self._draw_drop_overlay(painter)
             return
 
+        if self._deskew_points and self._pixmap_item is not None:
+            self._draw_deskew_overlay(painter)
+
         pos = self._cursor_scene_pos
         if pos is None or self._pixmap_item is None or self._pan_anchor is not None:
             return
@@ -678,10 +687,43 @@ class ImageCanvas(QGraphicsView):
 
         if (
             self._loupe_enabled
-            and self._mode in (AppMode.CALIBRATE_AXES, AppMode.ADD_POINT, AppMode.AUTO_TRACE)
+            and self._mode
+            in (
+                AppMode.CALIBRATE_AXES,
+                AppMode.ADD_POINT,
+                AppMode.AUTO_TRACE,
+                AppMode.PERSPECTIVE_DESKEW,
+            )
             and self._is_inside_image(pos)
         ):
             self._draw_magnifier(painter, pos)
+
+    def _draw_deskew_overlay(self, painter: QPainter) -> None:
+        """Draw numbered corner markers and connecting lines for 4-point deskew."""
+        painter.save()
+        painter.resetTransform()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+
+        vp_pts = [QPointF(self.mapFromScene(x, y)) for x, y in self._deskew_points]
+        accent = QColor(Theme.ACCENT)
+        if len(vp_pts) >= 2:
+            line_pen = QPen(accent, 1.5, Qt.PenStyle.DashLine)
+            painter.setPen(line_pen)
+            for idx in range(len(vp_pts) - 1):
+                painter.drawLine(vp_pts[idx], vp_pts[idx + 1])
+
+        font = QFont(Theme.MONO_FONT_FAMILY, 8, QFont.Weight.Bold)
+        painter.setFont(font)
+        for idx, pt in enumerate(vp_pts, start=1):
+            painter.setPen(QPen(QColor("#FFFFFF"), 1.5))
+            painter.setBrush(accent)
+            painter.drawEllipse(pt, 9.0, 9.0)
+            painter.drawText(
+                QRectF(pt.x() - 9.0, pt.y() - 9.0, 18.0, 18.0),
+                Qt.AlignmentFlag.AlignCenter,
+                str(idx),
+            )
+        painter.restore()
 
     def _draw_drop_overlay(self, painter: QPainter) -> None:
         """Draw a subtle dashed frame and prompt when a valid image is dragged over."""

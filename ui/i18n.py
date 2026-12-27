@@ -65,7 +65,13 @@ _TRANSLATIONS: dict[Language, dict[str, str]] = {
         "mode.calibrate_axes": "Calibrate Axes",
         "mode.add_point": "Add Point",
         "mode.auto_trace": "Auto-Trace",
+        "mode.perspective_deskew": "Perspective Deskew",
         "action.clear_calibration": "Clear Calibration",
+        "action.rotate_cw": "Rotate 90\u00b0 CW",
+        "action.rotate_ccw": "Rotate 90\u00b0 CCW",
+        "action.deskew": "4-Point Perspective Deskew",
+        "action.deskew.tip": "Click 4 corners on the plot to rectify perspective",
+        "action.reset_transform": "Reset Image Transform",
         # Export actions
         "action.export": "Export",
         "action.export_csv": "Export as CSV...",
@@ -135,6 +141,12 @@ _TRANSLATIONS: dict[Language, dict[str, str]] = {
         "status.lang_changed": "Language switched to English.",
         "status.clipboard_empty": "No image found in clipboard.",
         "status.clipboard_pasted": "Image pasted from clipboard. Click P1, P2, P3 to calibrate the axes.",
+        "status.deskew_prompt": "Click 4 corners of the plot to apply perspective deskew (Esc to cancel).",
+        "dialog.transform_warn.title": "Transform Image",
+        "dialog.transform_warn.body": (
+            "Transforming or resetting the image will clear existing calibration "
+            "and digitized points so coordinates stay aligned.\n\nContinue?"
+        ),
         # Dialogs
         "dialog.cal.title": "Calibration Point",
         "dialog.cal.pixel_pos": "Pixel position: ({x}, {y})",
@@ -230,7 +242,13 @@ _TRANSLATIONS: dict[Language, dict[str, str]] = {
         "mode.calibrate_axes": "Eksen Kalibre Et",
         "mode.add_point": "Nokta Ekle",
         "mode.auto_trace": "Otomatik İzle",
+        "mode.perspective_deskew": "Perspektif Düzeltme",
         "action.clear_calibration": "Kalibrasyonu Temizle",
+        "action.rotate_cw": "90\u00b0 Saat Yönünde Döndür",
+        "action.rotate_ccw": "90\u00b0 Saat Yönü Tersine Döndür",
+        "action.deskew": "4 Nokta Perspektif Düzeltme",
+        "action.deskew.tip": "Perspektifi düzeltmek için grafik üzerinde 4 köşe seçin",
+        "action.reset_transform": "Görsel Dönüşümünü Sıfırla",
         # Export actions
         "action.export": "Dışa Aktar",
         "action.export_csv": "CSV Olarak Dışa Aktar...",
@@ -300,6 +318,12 @@ _TRANSLATIONS: dict[Language, dict[str, str]] = {
         "status.lang_changed": "Dil Türkçe olarak değiştirildi.",
         "status.clipboard_empty": "Panoda görsel bulunamadı.",
         "status.clipboard_pasted": "Görsel panodan yapıştırıldı. Eksenleri kalibre etmek için P1, P2, P3 noktalarına tıklayın.",
+        "status.deskew_prompt": "Perspektif düzeltmek için grafiğin 4 köşesine tıklayın (İptal için Esc).",
+        "dialog.transform_warn.title": "Görseli Dönüştür",
+        "dialog.transform_warn.body": (
+            "Görseli döndürmek, perspektif düzeltmek veya sıfırlamak mevcut kalibrasyon "
+            "ve veri noktalarını temizleyecektir.\n\nDevam edilsin mi?"
+        ),
         # Dialogs
         "dialog.cal.title": "Kalibrasyon Noktası",
         "dialog.cal.pixel_pos": "Piksel konumu: ({x}, {y})",

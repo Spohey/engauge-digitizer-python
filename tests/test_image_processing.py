@@ -19,7 +19,10 @@ from core.image_processing import (
     extract_curve_points,
     get_image_dimensions,
     load_image,
+    order_quad_points,
+    perspective_deskew,
     rgb_to_hsv_color,
+    rotate_image_90,
     sample_hsv_at_pixel,
     suppress_axis_and_grid_lines,
 )
@@ -208,3 +211,41 @@ def test_image_processing_error_cases(tmp_path: Path) -> None:
             target_hsv=(60, 255, 255),
             settings=AutoTraceSettings(hue_tolerance=5, sat_tolerance=20, val_tolerance=20),
         )
+
+
+def test_rotate_image_90_cw_and_ccw() -> None:
+    img = np.zeros((100, 200, 3), dtype=np.uint8)
+    img[0, 0] = (10, 20, 30)  # Top-left marker pixel
+
+    cw = rotate_image_90(img, clockwise=True)
+    assert get_image_dimensions(cw) == (100, 200)
+    assert tuple(cw[0, 99]) == (10, 20, 30)
+
+    back = rotate_image_90(cw, clockwise=False)
+    assert np.array_equal(back, img)
+
+
+def test_order_quad_points_and_perspective_deskew() -> None:
+    # Shuffled corners of a trapezoid should always sort as [TL, TR, BR, BL].
+    shuffled = [(320.0, 280.0), (80.0, 60.0), (60.0, 270.0), (300.0, 70.0)]
+    ordered = order_quad_points(shuffled)
+    assert tuple(ordered[0]) == pytest.approx((80.0, 60.0))
+    assert tuple(ordered[1]) == pytest.approx((300.0, 70.0))
+    assert tuple(ordered[2]) == pytest.approx((320.0, 280.0))
+    assert tuple(ordered[3]) == pytest.approx((60.0, 270.0))
+
+    # Draw a filled blue quadrilateral on a white background and deskew it.
+    img = np.full((350, 400, 3), 255, dtype=np.uint8)
+    poly = ordered.astype(np.int32)
+    cv2.fillConvexPoly(img, poly, (255, 0, 0))
+
+    warped = perspective_deskew(img, shuffled)
+    w, h = get_image_dimensions(warped)
+    assert w >= 200 and h >= 200
+    # Center of the rectified image should be blue (255, 0, 0).
+    assert tuple(int(v) for v in warped[h // 2, w // 2]) == (255, 0, 0)
+
+    # Degenerate collinear corners must raise ImageProcessingError.
+    collinear = [(10.0, 10.0), (50.0, 10.0), (90.0, 10.0), (130.0, 10.0)]
+    with pytest.raises(ImageProcessingError):
+        perspective_deskew(img, collinear)

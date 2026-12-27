@@ -61,6 +61,8 @@ class AppController(QObject):
     history_changed = pyqtSignal(bool, bool)  # can_undo, can_redo
     cursor_coords_updated = pyqtSignal(float, float, object, object)  # px, py, dx, dy
     trace_color_picked = pyqtSignal(object)  # (h, s, v) OpenCV HSV tuple or None
+    deskew_points_updated = pyqtSignal(list)  # list[tuple[float, float]]
+    image_transform_changed = pyqtSignal(bool)  # can_reset_transform
     dirty_changed = pyqtSignal(bool)
     error_occurred = pyqtSignal(str)
     status_message = pyqtSignal(str)
@@ -75,6 +77,9 @@ class AppController(QObject):
         self._export_service = ExportService()
 
         self._image: np.ndarray | None = None
+        self._original_image: np.ndarray | None = None
+        self._image_transformed: bool = False
+        self._deskew_points: list[tuple[float, float]] = []
         self._mode: AppMode = AppMode.SELECT_PAN
         self._trace_seed: tuple[int, int] | None = None
         self._trace_hsv: tuple[int, int, int] | None = None
@@ -106,6 +111,17 @@ class AppController(QObject):
         return self._dirty
 
     @property
+    def can_reset_image_transform(self) -> bool:
+        return self._image_transformed and self._original_image is not None
+
+    @property
+    def has_annotations(self) -> bool:
+        """Return True if any calibration point or digitized curve point exists."""
+        if self._state.calibration.points:
+            return True
+        return any(bool(curve.points) for curve in self._state.curves)
+
+    @property
     def calibration(self) -> AxisCalibration:
         return self._state.calibration
 
@@ -129,6 +145,8 @@ class AppController(QObject):
         """Emit the initial state so freshly connected views can render."""
         self.mode_changed.emit(self._mode)
         self.trace_color_picked.emit(self._trace_hsv)
+        self.deskew_points_updated.emit([])
+        self.image_transform_changed.emit(self.can_reset_image_transform)
         self._emit_state()
 
     # ------------------------------------------------------------------
@@ -203,6 +221,9 @@ class AppController(QObject):
         """Replace the whole project session (state, image, engine, history)."""
         self._state = state
         self._image = image
+        self._original_image = None if image is None else image.copy()
+        self._image_transformed = False
+        self._deskew_points.clear()
         self._history.clear()
         self._trace_seed = None
         self._trace_hsv = None
@@ -214,6 +235,8 @@ class AppController(QObject):
                 self._report_error(f"Stored calibration is invalid: {exc}")
         self._engine.recalculate_curves(state.curves)
         self.trace_color_picked.emit(None)
+        self.deskew_points_updated.emit([])
+        self.image_transform_changed.emit(False)
 
     # ------------------------------------------------------------------
     # Session / file slots
@@ -356,10 +379,105 @@ class AppController(QObject):
 
     def set_mode(self, mode: AppMode) -> None:
         """Switch the interactive canvas mode."""
+        if self._mode is AppMode.PERSPECTIVE_DESKEW and mode is not AppMode.PERSPECTIVE_DESKEW:
+            self.clear_deskew_points()
         self._mode = mode
         self.mode_changed.emit(mode)
         if self._image is None and mode is not AppMode.SELECT_PAN:
             self.status_message.emit("Open an image first (File \u2192 Open Image).")
+
+    # ------------------------------------------------------------------
+    # Image geometry transforms (rotate 90 / 4-point perspective deskew)
+    # ------------------------------------------------------------------
+
+    def _apply_image_transform(
+        self, new_image: np.ndarray, *, transformed: bool, message: str
+    ) -> None:
+        """Replace active image after rotation/deskew/reset and clear stale coordinates."""
+        self._image = new_image
+        self._image_transformed = transformed
+        self._deskew_points.clear()
+        self._trace_seed = None
+        self._trace_hsv = None
+        self._history.clear()
+        self._engine.reset()
+
+        self._state.calibration = AxisCalibration(
+            points=[],
+            x_scale=self._state.calibration.x_scale,
+            y_scale=self._state.calibration.y_scale,
+        )
+        for curve in self._state.curves:
+            curve.points.clear()
+
+        self.trace_color_picked.emit(None)
+        self.deskew_points_updated.emit([])
+        self.image_transform_changed.emit(self.can_reset_image_transform)
+        self.image_loaded.emit(self._state.image_path or "")
+        self._emit_state()
+        self._set_dirty(transformed)
+        self.set_mode(AppMode.CALIBRATE_AXES if transformed else AppMode.SELECT_PAN)
+        self.status_message.emit(message)
+
+    def rotate_image(self, clockwise: bool = True) -> bool:
+        """Rotate the active image by 90 degrees clockwise or counter-clockwise."""
+        if self._image is None:
+            self._report_error("Open an image before rotating.")
+            return False
+        try:
+            rotated = self._image_processor.rotate_90(self._image, clockwise=clockwise)
+        except DigitizerError as exc:
+            self._report_error(str(exc))
+            return False
+        direction = "clockwise" if clockwise else "counter-clockwise"
+        self._apply_image_transform(
+            rotated, transformed=True, message=f"Image rotated 90\u00b0 {direction}."
+        )
+        return True
+
+    def clear_deskew_points(self) -> None:
+        """Clear any in-progress 4-point perspective deskew corner selections."""
+        if self._deskew_points:
+            self._deskew_points.clear()
+            self.deskew_points_updated.emit([])
+
+    def add_deskew_corner(self, pixel_x: float, pixel_y: float) -> bool:
+        """Record a perspective deskew corner; apply deskew automatically on the 4th click."""
+        if self._image is None:
+            self._report_error("Open an image before running perspective deskew.")
+            return False
+
+        self._deskew_points.append((float(pixel_x), float(pixel_y)))
+        count = len(self._deskew_points)
+        if count < 4:
+            self.deskew_points_updated.emit(list(self._deskew_points))
+            self.status_message.emit(f"Perspective deskew corner {count}/4 selected.")
+            return True
+
+        corners = list(self._deskew_points)
+        try:
+            warped = self._image_processor.perspective_deskew(self._image, corners)
+        except DigitizerError as exc:
+            self._deskew_points.clear()
+            self.deskew_points_updated.emit([])
+            self._report_error(str(exc))
+            return False
+
+        self._apply_image_transform(
+            warped, transformed=True, message="4-point perspective deskew applied."
+        )
+        return True
+
+    def reset_image_transform(self) -> bool:
+        """Restore the original unmodified image before any rotation or deskew."""
+        if self._original_image is None or not self._image_transformed:
+            return False
+        self._apply_image_transform(
+            self._original_image.copy(),
+            transformed=False,
+            message="Image restored to original.",
+        )
+        return True
 
     def update_cursor(self, pixel_x: float, pixel_y: float) -> None:
         """Convert the cursor position to data coordinates for the status bar."""

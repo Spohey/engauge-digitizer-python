@@ -31,6 +31,7 @@ class AppMode(str, Enum):
     CALIBRATE_AXES = "calibrate_axes"
     ADD_POINT = "add_point"
     AUTO_TRACE = "auto_trace"
+    PERSPECTIVE_DESKEW = "perspective_deskew"
 
 
 @dataclass
