@@ -471,6 +471,7 @@ class MainWindow(QMainWindow):
         self._canvas.cursor_moved.connect(c.update_cursor)
         self._canvas.cursor_left.connect(self._on_cursor_left)
         self._canvas.point_moved.connect(c.move_point)
+        self._canvas.point_delete_requested.connect(c.delete_point)
         self._canvas.calibration_point_moved.connect(c.move_calibration_point)
         self._canvas.delete_selected_requested.connect(self._delete_selected_point)
         self._canvas.escape_pressed.connect(self._handle_escape)

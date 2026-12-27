@@ -11,10 +11,11 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import numpy as np
-from PyQt6.QtCore import QEvent, QMimeData, QPointF, QRectF, Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import QEvent, QMimeData, QPoint, QPointF, QRectF, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import (
     QBrush,
     QColor,
+    QContextMenuEvent,
     QDragEnterEvent,
     QDragLeaveEvent,
     QDragMoveEvent,
@@ -38,6 +39,7 @@ from PyQt6.QtWidgets import (
     QGraphicsScene,
     QGraphicsSceneMouseEvent,
     QGraphicsView,
+    QMenu,
     QStyleOptionGraphicsItem,
     QWidget,
 )
@@ -324,6 +326,7 @@ class ImageCanvas(QGraphicsView):
     cursor_moved = pyqtSignal(float, float)
     cursor_left = pyqtSignal()
     point_moved = pyqtSignal(str, str, float, float)
+    point_delete_requested = pyqtSignal(str, str)  # curve_id, point_id
     calibration_point_moved = pyqtSignal(str, float, float)
     delete_selected_requested = pyqtSignal()
     escape_pressed = pyqtSignal()
@@ -594,6 +597,40 @@ class ImageCanvas(QGraphicsView):
 
     def _is_inside_image(self, pos: QPointF) -> bool:
         return self._pixmap_item is not None and self._scene.sceneRect().contains(pos)
+
+    def _find_point_item_at(
+        self, viewport_pos: QPoint, max_distance_px: float = 10.0
+    ) -> PointItem | None:
+        """Return the nearest visible PointItem within ``max_distance_px`` of ``viewport_pos``."""
+        best_item: PointItem | None = None
+        best_dist_sq = max_distance_px * max_distance_px
+        vx, vy = float(viewport_pos.x()), float(viewport_pos.y())
+        for item in self._point_items:
+            item_vp = self.mapFromScene(item.pos())
+            dx = item_vp.x() - vx
+            dy = item_vp.y() - vy
+            dist_sq = dx * dx + dy * dy
+            if dist_sq <= best_dist_sq:
+                best_dist_sq = dist_sq
+                best_item = item
+        return best_item
+
+    def contextMenuEvent(self, event: QContextMenuEvent | None) -> None:
+        """Show a localized Delete Point context menu when right-clicking a curve point."""
+        if event is None or self._pixmap_item is None:
+            return
+        item = self._find_point_item_at(event.pos())
+        if item is None:
+            event.ignore()
+            return
+
+        menu = QMenu(self)
+        delete_action = menu.addAction(tr("points.delete_context"))
+        chosen = menu.exec(event.globalPos())
+        if chosen is delete_action:
+            curve_id, point_id = item.curve_id, item.point_id
+            QTimer.singleShot(0, lambda: self.point_delete_requested.emit(curve_id, point_id))
+        event.accept()
 
     def drawBackground(self, painter: QPainter, rect: QRectF) -> None:
         super().drawBackground(painter, rect)
