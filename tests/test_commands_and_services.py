@@ -20,6 +20,7 @@ from core.commands import (
     DeletePointCommand,
     MovePointCommand,
     RenameCurveCommand,
+    SortPointsByXCommand,
     UpdateCalibrationCommand,
 )
 from core.exceptions import ExportError, ProjectFileError, SingularMatrixError
@@ -163,6 +164,34 @@ def test_point_commands_undo_redo_with_math_engine() -> None:
     # Undo BulkAddPointsCommand removes all bulk points at once.
     manager.undo()
     assert len(curve.points) == 1
+
+
+def test_sort_points_by_x_command_undo_redo() -> None:
+    # Uncalibrated curve: sorts by pixel_x.
+    state = ProjectState()
+    p_a = DataPoint(pixel_x=300.0, pixel_y=10.0)
+    p_b = DataPoint(pixel_x=100.0, pixel_y=20.0)
+    p_c = DataPoint(pixel_x=200.0, pixel_y=30.0)
+    curve = Curve(name="Unsorted", color="#FF3B30", points=[p_a, p_b, p_c])
+    state.curves.append(curve)
+
+    manager = CommandManager()
+    manager.execute(SortPointsByXCommand(state, curve.id, use_data_x=False))
+    assert [p.id for p in curve.points] == [p_b.id, p_c.id, p_a.id]
+
+    manager.undo()
+    assert [p.id for p in curve.points] == [p_a.id, p_b.id, p_c.id]
+
+    manager.redo()
+    assert [p.id for p in curve.points] == [p_b.id, p_c.id, p_a.id]
+
+    # Calibrated curve with reversed X axis: sorts by data_x rather than pixel_x.
+    p_b.data_x, p_c.data_x, p_a.data_x = 30.0, 20.0, 10.0
+    manager.execute(SortPointsByXCommand(state, curve.id, use_data_x=True))
+    assert [p.data_x for p in curve.points] == [10.0, 20.0, 30.0]
+
+    manager.undo()
+    assert [p.data_x for p in curve.points] == [30.0, 20.0, 10.0]
 
 
 def test_curve_commands_add_rename_delete() -> None:

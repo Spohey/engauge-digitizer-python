@@ -431,6 +431,7 @@ class MainWindow(QMainWindow):
         self._auto_trace_panel.run_requested.connect(c.run_auto_trace)
         self._calibration_panel.scales_changed.connect(c.set_axis_scales)
         self._data_table_panel.delete_point_requested.connect(c.delete_point)
+        self._data_table_panel.sort_by_x_requested.connect(c.sort_curve_points_by_x)
 
     # ------------------------------------------------------------------
     # Controller -> UI handlers

@@ -37,9 +37,10 @@ class _PointsTableWidget(QTableWidget):
 
 
 class DataTablePanel(QWidget):
-    """Compact scrollable table of the active curve's points with Delete support."""
+    """Compact scrollable table of the active curve's points with Sort and Delete support."""
 
     delete_point_requested = pyqtSignal(str, str)  # curve_id, point_id
+    sort_by_x_requested = pyqtSignal(str)  # curve_id
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -71,22 +72,28 @@ class DataTablePanel(QWidget):
         self._count_label = QLabel("0 points", self)
         self._count_label.setObjectName("mutedLabel")
 
+        self._sort_button = QPushButton("Sort by X", self)
+        self._sort_button.setToolTip(
+            "Sort active curve points by ascending X coordinate (Undoable)"
+        )
+        self._sort_button.clicked.connect(self._emit_sort_by_x)
+
         self._delete_button = QPushButton("Delete Point", self)
         self._delete_button.setToolTip("Delete the selected point (Undoable)")
         self._delete_button.clicked.connect(self._emit_delete_selected)
 
-        footer = QHBoxLayout()
-        footer.setContentsMargins(0, 0, 0, 0)
-        footer.setSpacing(6)
-        footer.addWidget(self._count_label)
-        footer.addStretch(1)
-        footer.addWidget(self._delete_button)
+        actions = QHBoxLayout()
+        actions.setContentsMargins(0, 0, 0, 0)
+        actions.setSpacing(4)
+        actions.addWidget(self._sort_button, 1)
+        actions.addWidget(self._delete_button, 1)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(6)
         layout.addWidget(self._table)
-        layout.addLayout(footer)
+        layout.addWidget(self._count_label)
+        layout.addLayout(actions)
 
         self._update_controls()
 
@@ -146,8 +153,14 @@ class DataTablePanel(QWidget):
         self._update_controls()
 
     def _update_controls(self) -> None:
-        has_selection = self._curve_id is not None and self.selected_point_id() is not None
+        has_curve = self._curve_id is not None
+        has_selection = has_curve and self.selected_point_id() is not None
+        self._sort_button.setEnabled(has_curve and self._table.rowCount() >= 2)
         self._delete_button.setEnabled(has_selection)
+
+    def _emit_sort_by_x(self) -> None:
+        if self._curve_id is not None and self._table.rowCount() >= 2:
+            self.sort_by_x_requested.emit(self._curve_id)
 
     def _emit_delete_selected(self) -> None:
         if self._curve_id is None:

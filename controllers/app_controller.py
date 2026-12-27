@@ -25,6 +25,7 @@ from core.commands import (
     DeletePointCommand,
     MovePointCommand,
     RenameCurveCommand,
+    SortPointsByXCommand,
     UpdateCalibrationCommand,
 )
 from core.exceptions import CalibrationError, DigitizerError
@@ -436,6 +437,34 @@ class AppController(QObject):
 
     def delete_point(self, curve_id: str, point_id: str) -> bool:
         return self._execute(lambda: DeletePointCommand(self._state, curve_id, point_id))
+
+    def sort_curve_points_by_x(self, curve_id: str | None = None) -> bool:
+        """Sort points in the specified (or active) curve by ascending X (undoable)."""
+        curve = (
+            self._state.get_curve(curve_id)
+            if curve_id is not None
+            else self._state.get_active_curve()
+        )
+        if curve is None or len(curve.points) < 2:
+            self.status_message.emit("At least 2 points are required to sort.")
+            return False
+
+        use_data_x = self._engine.is_calibrated and all(
+            pt.data_x is not None for pt in curve.points
+        )
+        key_fn = (
+            (lambda pt: (float(pt.data_x), pt.pixel_x))  # type: ignore[arg-type]
+            if use_data_x
+            else (lambda pt: pt.pixel_x)
+        )
+        sorted_ids = [pt.id for pt in sorted(curve.points, key=key_fn)]
+        if sorted_ids == [pt.id for pt in curve.points]:
+            self.status_message.emit("Points are already sorted by X.")
+            return True
+
+        return self._execute(
+            lambda: SortPointsByXCommand(self._state, curve.id, use_data_x=use_data_x)
+        )
 
     # ------------------------------------------------------------------
     # Curve slots

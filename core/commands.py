@@ -284,6 +284,44 @@ class DeletePointCommand(Command):
         curve.points.insert(insert_at, self._removed_point)
 
 
+class SortPointsByXCommand(Command):
+    """Sort a curve's points in ascending order by data X (or pixel X if uncalibrated)."""
+
+    def __init__(
+        self,
+        project_state: ProjectState,
+        curve_id: str,
+        use_data_x: bool = True,
+    ) -> None:
+        self._state = project_state
+        self._curve_id = curve_id
+        self._use_data_x = use_data_x
+        self._previous_order: list[DataPoint] | None = None
+
+    @property
+    def description(self) -> str:
+        return "Sort Points by X"
+
+    def execute(self) -> None:
+        curve = _require_curve(self._state, self._curve_id)
+        if self._previous_order is None:
+            self._previous_order = list(curve.points)
+
+        use_data = self._use_data_x and all(
+            pt.data_x is not None for pt in curve.points
+        )
+        if use_data:
+            curve.points.sort(key=lambda pt: (float(pt.data_x), pt.pixel_x))  # type: ignore[arg-type]
+        else:
+            curve.points.sort(key=lambda pt: pt.pixel_x)
+
+    def undo(self) -> None:
+        if self._previous_order is None:
+            return
+        curve = _require_curve(self._state, self._curve_id)
+        curve.points = list(self._previous_order)
+
+
 class AddCurveCommand(Command):
     """Add a new Curve to the project and optionally make it the active curve."""
 
