@@ -4,10 +4,11 @@ A pure-Python desktop graph and plot digitizer built with **PyQt6** and **OpenCV
 
 ## Features
 
-- **3-Point Axis Calibration (`P1`, `P2`, `P3`):** Computes an affine pixel-to-data transformation matrix supporting rotated or skewed scanned plots, with both **Linear** and **Log10** axis scales and singularity/non-positive validation.
+- **3-Point Axis Calibration (`P1`, `P2`, `P3`):** Computes an affine pixel-to-data transformation matrix supporting rotated or skewed scanned plots, with both **Linear** and **Log10** axis scales, singularity/non-positive validation, and support for dot/comma decimals (`2.5`, `2,5`) and scientific notation (`1e-8`, `1,5e+3`).
+- **Image Rotation & 4-Point Perspective Deskew:** Rotate images 90° clockwise or counter-clockwise and rectify tilted or skewed plot photos via 4-point perspective transform (`Tools` menu), with non-destructive `Reset Image Transform` and a confirmation guard when existing annotations are present.
 - **Manual & Auto-Trace Extraction:** Add curve points manually or sample a target curve color in HSV space (including circular red hue wrap-around, achromatic curve support, morphological noise filtering, and optional axis/grid line suppression).
-- **Drag & Drop Image Loading:** Drop supported image files (`.png`, `.jpg`, `.jpeg`, `.webp`, `.bmp`, `.tif`, `.tiff`) directly onto the window or canvas with a visual drop overlay and Unicode-safe file loading.
-- **Interactive Canvas & Cursor Magnifier:** Smooth zoom/pan, crosshair reticle, pixel-crisp `4x` cursor magnifier (loupe) in digitizing modes, and draggable data points and `P1`/`P2`/`P3` calibration markers in `Select/Pan` mode.
+- **Drag & Drop & Clipboard Image Paste (`Ctrl+V`):** Drop supported image files (`.png`, `.jpg`, `.jpeg`, `.webp`, `.bmp`, `.tif`, `.tiff`) onto the window/canvas or paste screenshots directly from the clipboard with `Ctrl+V` (without interfering with text inputs).
+- **Interactive Canvas, Cursor Magnifier & Right-Click Delete:** Smooth zoom/pan, crosshair reticle, pixel-crisp `4x` cursor magnifier (loupe) in digitizing/deskew modes, draggable data points and `P1`/`P2`/`P3` markers in `Select/Pan` mode, and right-click context menu deletion (`Delete Point` / `Noktayı Sil`) on any curve point.
 - **Points Table & `Sort by X`:** Live scrollable table displaying calibrated data coordinates (or pixel coordinates before calibration) for the active curve, with undoable `Sort by X` and `Delete Point` actions.
 - **Keyboard Shortcuts & Pixel-Level Nudging:** Nudge selected data or calibration points by `1 px` (`Arrow` keys) or `5 px` (`Shift + Arrow`), delete with `Delete`/`Backspace`, and return to `Select/Pan` with `Esc`.
 - **Full Undo / Redo (Command Pattern):** Reversible command history (`Ctrl+Z` / `Ctrl+Y`) covering point edits, bulk auto-trace additions, sorting, curve management, and calibration changes.
@@ -28,6 +29,7 @@ A pure-Python desktop graph and plot digitizer built with **PyQt6** and **OpenCV
 | `Ctrl+Q` | Exit |
 | `Ctrl+Z` | Undo |
 | `Ctrl+Y` / `Ctrl+Shift+Z` | Redo |
+| `Ctrl+V` | Paste image from clipboard |
 | `1` | Select/Pan Mode |
 | `2` | Calibrate Axes Mode |
 | `3` | Add Point Mode |
@@ -42,7 +44,7 @@ A pure-Python desktop graph and plot digitizer built with **PyQt6** and **OpenCV
 | `M` | Toggle Cursor Magnifier |
 | `F1` | Usage Guide |
 
-> **Mouse Controls:** Scroll wheel zooms toward the cursor; middle mouse button pans in any mode.
+> **Mouse Controls:** Scroll wheel zooms toward the cursor; middle mouse button pans in any mode; right-clicking a curve point opens the `Delete Point` context menu.
 
 ## Project Structure
 
