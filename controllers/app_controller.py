@@ -229,16 +229,9 @@ class AppController(QObject):
         self.set_mode(AppMode.SELECT_PAN)
         self.status_message.emit("New project created.")
 
-    def load_image(self, path: str) -> bool:
-        """Load a plot image and start a new digitization project for it."""
-        try:
-            image = self._image_processor.load_image(path)
-        except DigitizerError as exc:
-            self._report_error(str(exc))
-            return False
-
-        resolved = str(Path(path).resolve())
-        state = ProjectState(image_path=resolved)
+    def _start_image_session(self, image: np.ndarray, image_path: str | None) -> None:
+        """Initialize a fresh digitization project session for a loaded BGR image."""
+        state = ProjectState(image_path=image_path)
         default_curve = Curve(
             name=f"{config.DEFAULT_CURVE_NAME_PREFIX} 1",
             color=config.CURVE_COLOR_PALETTE[0],
@@ -249,11 +242,40 @@ class AppController(QObject):
         self._reset_session(state, image)
         self._project_path = None
         self._set_dirty(False)
-        self.image_loaded.emit(resolved)
+        self.image_loaded.emit(image_path or "")
         self._emit_state()
         self.set_mode(AppMode.CALIBRATE_AXES)
+
+    def load_image(self, path: str) -> bool:
+        """Load a plot image from disk and start a new digitization project for it."""
+        try:
+            image = self._image_processor.load_image(path)
+        except DigitizerError as exc:
+            self._report_error(str(exc))
+            return False
+
+        resolved = str(Path(path).resolve())
+        self._start_image_session(image, resolved)
         self.status_message.emit(
             "Image loaded. Click three reference points (P1, P2, P3) to calibrate the axes."
+        )
+        return True
+
+    def load_image_array(self, image_bgr: np.ndarray) -> bool:
+        """Load an in-memory BGR uint8 image (e.g., pasted from clipboard)."""
+        if (
+            not isinstance(image_bgr, np.ndarray)
+            or image_bgr.size == 0
+            or image_bgr.ndim != 3
+            or image_bgr.shape[2] != 3
+            or image_bgr.dtype != np.uint8
+        ):
+            self._report_error("Clipboard data is not a valid 3-channel image.")
+            return False
+
+        self._start_image_session(np.ascontiguousarray(image_bgr), None)
+        self.status_message.emit(
+            "Image pasted from clipboard. Click three reference points (P1, P2, P3) to calibrate the axes."
         )
         return True
 

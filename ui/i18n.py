@@ -43,6 +43,8 @@ _TRANSLATIONS: dict[Language, dict[str, str]] = {
         "action.undo_desc": "Undo {desc}",
         "action.redo_desc": "Redo {desc}",
         "action.delete_point": "Delete Selected Point",
+        "action.paste_image": "Paste Image",
+        "action.paste_image.tip": "Paste an image from the clipboard",
         # View actions
         "action.zoom_in": "Zoom In",
         "action.zoom_out": "Zoom Out",
@@ -130,6 +132,8 @@ _TRANSLATIONS: dict[Language, dict[str, str]] = {
         "status.theme_dark": "Switched to Dark Mode.",
         "status.theme_light": "Switched to Light Mode.",
         "status.lang_changed": "Language switched to English.",
+        "status.clipboard_empty": "No image found in clipboard.",
+        "status.clipboard_pasted": "Image pasted from clipboard. Click P1, P2, P3 to calibrate the axes.",
         # Dialogs
         "dialog.cal.title": "Calibration Point",
         "dialog.cal.pixel_pos": "Pixel position: ({x}, {y})",
@@ -203,6 +207,8 @@ _TRANSLATIONS: dict[Language, dict[str, str]] = {
         "action.undo_desc": "Geri Al: {desc}",
         "action.redo_desc": "Yinele: {desc}",
         "action.delete_point": "Seçili Noktayı Sil",
+        "action.paste_image": "Görsel Yapıştır",
+        "action.paste_image.tip": "Panodan görsel yapıştır",
         # View actions
         "action.zoom_in": "Yakınlaştır",
         "action.zoom_out": "Uzaklaştır",
@@ -290,6 +296,8 @@ _TRANSLATIONS: dict[Language, dict[str, str]] = {
         "status.theme_dark": "Koyu Tema etkinleştirildi.",
         "status.theme_light": "Açık Tema etkinleştirildi.",
         "status.lang_changed": "Dil Türkçe olarak değiştirildi.",
+        "status.clipboard_empty": "Panoda görsel bulunamadı.",
+        "status.clipboard_pasted": "Görsel panodan yapıştırıldı. Eksenleri kalibre etmek için P1, P2, P3 noktalarına tıklayın.",
         # Dialogs
         "dialog.cal.title": "Kalibrasyon Noktası",
         "dialog.cal.pixel_pos": "Piksel konumu: ({x}, {y})",

@@ -44,7 +44,12 @@ from PyQt6.QtWidgets import (
 import config
 from controllers.app_controller import AppController
 from core.models import AppMode, AxisCalibration, Curve
-from ui.canvas import ImageCanvas, extract_first_image_path, ndarray_to_qpixmap
+from ui.canvas import (
+    ImageCanvas,
+    extract_first_image_path,
+    ndarray_to_qpixmap,
+    qimage_to_bgr_ndarray,
+)
 from ui.dialogs.calibration_dialog import CalibrationPointDialog
 from ui.formatting import PLACEHOLDER, format_number
 from ui.i18n import Language, current_language, save_language, set_language, tr
@@ -183,6 +188,15 @@ class MainWindow(QMainWindow):
         # Keep Delete from intercepting text/number inputs; handled via keyPressEvent.
         self._delete_point_act.setShortcutContext(Qt.ShortcutContext.WidgetShortcut)
 
+        self._paste_image_act = self._make_action(
+            "action.paste_image",
+            self._paste_image_from_clipboard,
+            ("Ctrl+V",),
+            tip_key="action.paste_image.tip",
+        )
+        # Keep Ctrl+V from intercepting text/number inputs; handled via keyPressEvent.
+        self._paste_image_act.setShortcutContext(Qt.ShortcutContext.WidgetShortcut)
+
         self._zoom_in_act = self._make_action(
             "action.zoom_in", self._canvas.zoom_in, (sc["zoom_in"], "Ctrl+="), "zoom_in"
         )
@@ -262,6 +276,7 @@ class MainWindow(QMainWindow):
         self._edit_menu.addAction(self._undo_act)
         self._edit_menu.addAction(self._redo_act)
         self._edit_menu.addSeparator()
+        self._edit_menu.addAction(self._paste_image_act)
         self._edit_menu.addAction(self._delete_point_act)
 
         self._view_menu = menu_bar.addMenu(tr("menu.view"))
@@ -459,6 +474,7 @@ class MainWindow(QMainWindow):
         self._canvas.calibration_point_moved.connect(c.move_calibration_point)
         self._canvas.delete_selected_requested.connect(self._delete_selected_point)
         self._canvas.escape_pressed.connect(self._handle_escape)
+        self._canvas.paste_requested.connect(self._paste_image_from_clipboard)
         self._canvas.zoom_changed.connect(self._on_zoom_changed)
         self._canvas.image_dropped.connect(self._open_dropped_image)
 
@@ -776,6 +792,26 @@ class MainWindow(QMainWindow):
             return
         self.open_image_path(path)
 
+    def _paste_image_from_clipboard(self) -> None:
+        """Load an image from the system clipboard into the canvas if available."""
+        clipboard = QApplication.clipboard()
+        if clipboard is None:
+            self._show_status_message(tr("status.clipboard_empty"))
+            return
+        qimage = clipboard.image()
+        if qimage.isNull():
+            self._show_status_message(tr("status.clipboard_empty"))
+            return
+        if not self._confirm_discard_changes():
+            return
+        try:
+            image_bgr = qimage_to_bgr_ndarray(qimage)
+        except ValueError:
+            self._show_status_message(tr("status.clipboard_empty"))
+            return
+        if self._controller.load_image_array(image_bgr):
+            self._show_status_message(tr("status.clipboard_pasted"))
+
     def _confirm_discard_changes(self) -> bool:
         if not self._controller.is_dirty:
             return True
@@ -885,6 +921,16 @@ class MainWindow(QMainWindow):
 
         if key == Qt.Key.Key_Escape:
             self._handle_escape()
+            event.accept()
+            return
+
+        if (
+            not self._is_text_input_focused()
+            and key == Qt.Key.Key_V
+            and (mods & Qt.KeyboardModifier.ControlModifier)
+            and not (mods & (Qt.KeyboardModifier.AltModifier | Qt.KeyboardModifier.MetaModifier))
+        ):
+            self._paste_image_from_clipboard()
             event.accept()
             return
 

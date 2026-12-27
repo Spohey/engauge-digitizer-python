@@ -68,6 +68,27 @@ def extract_first_image_path(mime_data: QMimeData | None) -> str | None:
     return None
 
 
+def qimage_to_bgr_ndarray(qimage: QImage) -> np.ndarray:
+    """Convert a non-null QImage into a contiguous OpenCV BGR uint8 ndarray.
+
+    Handles 4-byte scanline padding (``bytesPerLine``) so images with odd widths
+    convert without row skew.
+    """
+    if qimage.isNull():
+        raise ValueError("Cannot convert a null QImage.")
+    rgb_image = qimage.convertToFormat(QImage.Format.Format_RGB888)
+    width = rgb_image.width()
+    height = rgb_image.height()
+    stride = rgb_image.bytesPerLine()
+    ptr = rgb_image.constBits()
+    if ptr is None:
+        raise ValueError("Failed to read QImage pixel buffer.")
+    ptr.setsize(stride * height)
+    raw = np.frombuffer(ptr, dtype=np.uint8).reshape((height, stride))
+    rgb = raw[:, : width * 3].reshape((height, width, 3))
+    return np.ascontiguousarray(rgb[:, :, ::-1])
+
+
 def ndarray_to_qpixmap(image_bgr: np.ndarray) -> QPixmap:
     """Convert an OpenCV BGR uint8 image array into a QPixmap."""
     if image_bgr.ndim != 3 or image_bgr.shape[2] != 3:
@@ -306,6 +327,7 @@ class ImageCanvas(QGraphicsView):
     calibration_point_moved = pyqtSignal(str, float, float)
     delete_selected_requested = pyqtSignal()
     escape_pressed = pyqtSignal()
+    paste_requested = pyqtSignal()
     zoom_changed = pyqtSignal(float)
     image_dropped = pyqtSignal(str)
 
@@ -821,6 +843,15 @@ class ImageCanvas(QGraphicsView):
 
         if key == Qt.Key.Key_Escape:
             self.escape_pressed.emit()
+            event.accept()
+            return
+
+        if (
+            key == Qt.Key.Key_V
+            and (mods & Qt.KeyboardModifier.ControlModifier)
+            and not (mods & (Qt.KeyboardModifier.AltModifier | Qt.KeyboardModifier.MetaModifier))
+        ):
+            self.paste_requested.emit()
             event.accept()
             return
 
