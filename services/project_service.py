@@ -76,8 +76,13 @@ class ProjectService:
             ProjectFileError: If the file cannot be read, contains invalid JSON,
                 or fails schema validation.
         """
-        source_path = Path(file_path)
-        if not source_path.is_file():
+        try:
+            source_path = Path(file_path)
+            exists = source_path.is_file()
+        except (OSError, ValueError) as exc:
+            raise ProjectFileError(f"Invalid project file path '{file_path}': {exc}") from exc
+
+        if not exists:
             raise ProjectFileError(f"Project file does not exist: '{source_path}'.")
 
         try:

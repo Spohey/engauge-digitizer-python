@@ -547,11 +547,16 @@ class MainWindow(QMainWindow):
 
     def _update_title(self) -> None:
         image_path = self._controller.image_path
+        project_path = self._controller.project_path
         dirty = "*" if self._controller.is_dirty else ""
-        if image_path:
-            name = Path(image_path).name
-            self.setWindowTitle(f"{name}{dirty} \u2014 {config.WINDOW_TITLE}")
-            self._corner_label.setText(f"{name}{dirty}   {config.WINDOW_TITLE}")
+        display_name = (
+            Path(image_path).name
+            if image_path
+            else (project_path.name if project_path is not None else None)
+        )
+        if display_name:
+            self.setWindowTitle(f"{display_name}{dirty} \u2014 {config.WINDOW_TITLE}")
+            self._corner_label.setText(f"{display_name}{dirty}   {config.WINDOW_TITLE}")
         else:
             self.setWindowTitle(config.WINDOW_TITLE)
             self._corner_label.setText(config.WINDOW_TITLE)

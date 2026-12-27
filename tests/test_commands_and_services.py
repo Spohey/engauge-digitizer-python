@@ -321,6 +321,10 @@ def test_project_service_handles_errors_and_invalid_active_curve(tmp_path: Path)
     loaded = service.load_project(dangling_file)
     assert loaded.active_curve_id == curve.id
 
+    # Malformed path syntax should raise ProjectFileError cleanly instead of OSError.
+    with pytest.raises(ProjectFileError):
+        service.load_project("invalid|path*name?.json")
+
 
 # ---------------------------------------------------------------------------
 # ExportService Tests

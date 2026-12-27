@@ -277,28 +277,44 @@ class AppController(QObject):
         """Load a project file and its referenced image."""
         try:
             state = self._project_service.load_project(path)
-        except DigitizerError as exc:
+        except (DigitizerError, OSError, ValueError) as exc:
             self._report_error(str(exc))
             return False
 
+        project_file = Path(path)
         image: np.ndarray | None = None
+        image_missing = False
+
         if state.image_path:
-            image_path = Path(state.image_path)
-            if not image_path.is_absolute():
-                image_path = Path(path).resolve().parent / image_path
             try:
+                image_path = Path(state.image_path)
+                if not image_path.is_absolute():
+                    image_path = project_file.resolve().parent / image_path
+                elif not image_path.is_file():
+                    # Fallback: check next to the project file if the folder was moved.
+                    sibling = project_file.resolve().parent / image_path.name
+                    if sibling.is_file():
+                        image_path = sibling
                 image = self._image_processor.load_image(image_path)
-                state.image_path = str(image_path)
-            except DigitizerError as exc:
-                self._report_error(f"Project loaded, but its image could not be opened: {exc}")
+                state.image_path = str(image_path.resolve())
+            except (DigitizerError, OSError, ValueError) as exc:
+                image_missing = True
+                self._report_error(
+                    f"Project loaded, but its referenced image could not be opened:\n{exc}"
+                )
 
         self._reset_session(state, image)
-        self._project_path = Path(path)
+        self._project_path = project_file
         self._set_dirty(False)
         self.image_loaded.emit(state.image_path if image is not None else "")
         self._emit_state()
         self.set_mode(AppMode.SELECT_PAN)
-        self.status_message.emit(f"Project '{Path(path).name}' loaded.")
+        if image_missing:
+            self.status_message.emit(
+                f"Project '{project_file.name}' loaded (referenced image not found)."
+            )
+        else:
+            self.status_message.emit(f"Project '{project_file.name}' loaded.")
         return True
 
     def export_data(self, path: str, fmt: str) -> bool:

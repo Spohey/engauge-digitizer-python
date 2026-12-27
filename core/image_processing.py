@@ -71,8 +71,13 @@ def load_image(file_path: Path | str) -> np.ndarray:
     Raises:
         ImageProcessingError: If the file does not exist or cannot be decoded.
     """
-    path = Path(file_path)
-    if not path.is_file():
+    try:
+        path = Path(file_path)
+        exists = path.is_file()
+    except (OSError, ValueError) as exc:
+        raise ImageProcessingError(f"Invalid image file path '{file_path}': {exc}") from exc
+
+    if not exists:
         raise ImageProcessingError(f"Image file does not exist: '{path}'.")
 
     try:
